@@ -12,9 +12,15 @@ private final class WaypointModel: ObservableObject {
     private var preferred: UUID?
 
     func add(_ text: String) throws {
-        let route = try ProfileImport.read(text)
-        routes.append(route)
-        status = route.transport.usable ? "Profile added for this session" : "Imported endpoint preview · tunnel core required"
+        let batch = try ProfileImport.readBatch(text)
+        routes.append(contentsOf: batch.routes)
+        var result = "\(batch.routes.count) profile(s) added"
+        let metadata = batch.routes.filter { !$0.transport.usable }.count
+        if metadata > 0 { result += " · \(metadata) require a tunnel core" }
+        if !batch.rejectedLines.isEmpty {
+            result += " · skipped \(batch.rejectedLines.count) invalid line(s)"
+        }
+        status = result
     }
 
     func test(_ input: String) {
@@ -138,7 +144,7 @@ private struct Dashboard: View {
         .sheet(isPresented: $showImport) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Import a route").font(.title2.bold())
-                Text("Paste a share link, an HTTP/SOCKS5 proxy URL, or a WireGuard config. Profiles stay in this session.")
+                Text("Paste share links, a plain or Base64 subscription body, or a WireGuard config. Profiles stay in this session.")
                     .foregroundStyle(.secondary)
                 TextEditor(text: $share).frame(minHeight: 120).font(.body.monospaced())
                 HStack {

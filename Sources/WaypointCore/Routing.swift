@@ -25,11 +25,12 @@ public struct Route: Equatable, Sendable, Identifiable {
 }
 
 public enum RouteError: LocalizedError {
-    case invalidProfile, invalidDestination, unsupportedProbe, proxyNotUsed, badResponse(Int)
+    case invalidProfile, oversizedSubscription, invalidDestination, unsupportedProbe, proxyNotUsed, badResponse(Int)
 
     public var errorDescription: String? {
         switch self {
         case .invalidProfile: "Enter a supported profile with a valid server and port."
+        case .oversizedSubscription: "Paste at most 200 profiles and no more than 1 MB of subscription text."
         case .invalidDestination: "Enter an HTTP or HTTPS URL without embedded credentials."
         case .unsupportedProbe: "This profile needs a tunnel core. It can't be tested in this build."
         case .proxyNotUsed: "macOS did not report using the requested proxy for this destination."
@@ -39,6 +40,44 @@ public enum RouteError: LocalizedError {
 }
 
 public enum ProfileImport {
+    public struct Batch: Sendable {
+        public let routes: [Route]
+        /// Original line numbers, without echoing credentials back to the UI.
+        public let rejectedLines: [Int]
+    }
+
+    /// Parses an already obtained subscription body. Imports never fetch URLs.
+    public static func readBatch(_ input: String) throws -> Batch {
+        guard input.utf8.count <= 1_000_000 else { throw RouteError.oversizedSubscription }
+        let clean = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if clean.hasPrefix("[Interface]") {
+            return Batch(routes: [try read(clean)], rejectedLines: [])
+        }
+        let text: String
+        if !clean.contains("://"),
+           let bytes = decode64(clean.filter { !$0.isWhitespace }),
+           let decoded = String(data: bytes, encoding: .utf8), decoded.contains("://") {
+            text = decoded
+        } else {
+            text = clean
+        }
+        let entries = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .enumerated().compactMap { index, raw -> (Int, String)? in
+                let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                return line.isEmpty || line.hasPrefix("#") ? nil : (index + 1, line)
+            }
+        guard entries.count <= 200 else { throw RouteError.oversizedSubscription }
+        var routes: [Route] = []
+        var rejected: [Int] = []
+        var seen = Set<String>()
+        for (index, line) in entries where seen.insert(line).inserted {
+            do { routes.append(try read(line)) }
+            catch { rejected.append(index) }
+        }
+        guard !routes.isEmpty else { throw RouteError.invalidProfile }
+        return Batch(routes: routes, rejectedLines: rejected)
+    }
+
     public static func read(_ input: String) throws -> Route {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix("[Interface]") { return try wireGuard(text) }

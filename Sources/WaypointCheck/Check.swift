@@ -14,6 +14,12 @@ struct Check {
         precondition(c.transport == .vless && !c.transport.usable)
         precondition(vmess.endpoint == "vm.example:443")
         precondition(wireguard.port == 51820)
+        let list = "socks5://127.0.0.1:1080\ninvalid secret-like value\n# comment\nhttp://proxy.example:8080\nhttp://proxy.example:8080"
+        for input in [list, Data(list.utf8).base64EncodedString()] {
+            let imported = try ProfileImport.readBatch(input)
+            precondition(imported.routes.count == 2 && imported.rejectedLines == [2])
+            precondition(imported.routes.map(\.transport) == [.socks5, .http])
+        }
         let routes = [Route.direct, a, b, c]
         let health = [a.id: Health(latency: 100, message: "OK"), b.id: Health(latency: 145, message: "OK")]
         precondition(Policy.choose(host: "example.ir", routes: routes, health: health, overrides: [:]).route == .direct)
