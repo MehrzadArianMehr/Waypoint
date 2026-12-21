@@ -1,0 +1,38 @@
+import Foundation
+import WaypointCore
+
+@main
+struct Check {
+    static func main() async throws {
+        let a = try ProfileImport.read("socks5://127.0.0.1:1080#Local")
+        let b = try ProfileImport.read("http://user:private@proxy.example:8080")
+        let c = try ProfileImport.read("vless://private@example.org:443#Imported")
+        let v = Data(#"{"add":"vm.example","port":"443","ps":"VM"}"#.utf8).base64EncodedString()
+        let vmess = try ProfileImport.read("vmess://\(v)")
+        let wireguard = try ProfileImport.read("[Interface]\nPrivateKey=secret\n[Peer]\nEndpoint = [::1]:51820")
+        precondition(a.transport == .socks5 && b.endpoint == "proxy.example:8080")
+        precondition(c.transport == .vless && !c.transport.usable)
+        precondition(vmess.endpoint == "vm.example:443")
+        precondition(wireguard.port == 51820)
+        let routes = [Route.direct, a, b, c]
+        let health = [a.id: Health(latency: 100, message: "OK"), b.id: Health(latency: 145, message: "OK")]
+        precondition(Policy.choose(host: "example.ir", routes: routes, health: health, overrides: [:]).route == .direct)
+        precondition(Policy.choose(host: "notir.example", routes: routes, health: [:], overrides: [:]).route == nil)
+        precondition(Policy.choose(host: "api.example.com", routes: routes, health: health, overrides: ["example.com": a.id, "api.example.com": b.id]).route == b)
+        precondition(Policy.choose(host: "example.com", routes: routes, health: health, overrides: [:], previous: b.id).route == b)
+        if CommandLine.arguments.count >= 2 {
+            let url = try Probe.validate(CommandLine.arguments[1])
+            let result = await Probe.measure(route: .direct, url: url)
+            precondition(result.latency != nil, result.message)
+            print("Direct HTTP probe: \(result.message)")
+            if CommandLine.arguments.count >= 3 {
+                let proxy = try ProfileImport.read(CommandLine.arguments[2])
+                let target = CommandLine.arguments.count == 4 ? try Probe.validate(CommandLine.arguments[3]) : url
+                let result = await Probe.measure(route: proxy, url: target)
+                precondition(result.latency != nil, result.message)
+                print("Explicit proxy probe: \(result.message)")
+            }
+        }
+        print("Waypoint: profile import, suffix routing, overrides and failover scoring passed.")
+    }
+}

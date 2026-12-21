@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper" x2=".8" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#f3f7fd"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#87c4ff" stop-opacity=".85"/><stop offset=".73" stop-color="#a6d3ff" stop-opacity=".41"/>
+      <stop offset="1" stop-color="#e4f2ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="case" x2="1" y2="1">
+      <stop stop-color="#fff8dd"/><stop offset=".52" stop-color="#e9dec2"/><stop offset="1" stop-color="#c3b49a"/>
+    </linearGradient>
+    <linearGradient id="screen" x2=".65" y2="1">
+      <stop stop-color="#406fa8"/><stop offset=".49" stop-color="#254885"/><stop offset="1" stop-color="#192d61"/>
+    </linearGradient>
+    <linearGradient id="desk" x2="1" y2="0">
+      <stop stop-color="#638fcc" stop-opacity="0"/><stop offset=".47" stop-color="#638fcc" stop-opacity=".48"/>
+      <stop offset="1" stop-color="#638fcc" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#paper)"/>
+  <ellipse cx="522" cy="514" rx="384" ry="332" fill="url(#halo)"/>
+  <path d="M224 734c60-96 456-100 570 0" fill="none" stroke="#69aeed" stroke-opacity=".25" stroke-width="5"/>
+  <ellipse cx="512" cy="783" rx="262" ry="28" fill="url(#desk)"/>
+  <path d="M666 263l62 44c17 13 24 32 24 57v338c0 28-21 41-52 45l-58 7z" fill="#7eaddc"/>
+  <path d="M666 263l62 44c17 13 24 32 24 57v32l-86-59z" fill="#b5dbf7"/>
+  <rect x="287" y="256" width="405" height="492" rx="53" fill="url(#case)" stroke="#ab9b82" stroke-width="5"/>
+  <path d="M342 272h288c29 0 47 19 47 43" fill="none" stroke="#fffdf1" stroke-width="7" stroke-linecap="round"/>
+  <rect x="332" y="306" width="313" height="255" rx="40" fill="#a19076"/>
+  <rect x="343" y="316" width="291" height="235" rx="35" fill="#d6c8ab"/>
+  <rect x="355" y="327" width="267" height="209" rx="31" fill="url(#screen)" stroke="#243962" stroke-width="4"/>
+  <path d="M375 365c65-42 143-40 218-16" fill="none" stroke="#accffc" stroke-opacity=".23" stroke-width="10" stroke-linecap="round"/>
+  <path d="M451 399h12v18h-12zm67 0h12v18h-12zM453 447h13v11h49v-11h13v16h-13v9h-49v-9h-13z" fill="#daefff"/>
+  <rect x="459" y="622" width="175" height="13" rx="6" fill="#88795f"/>
+  <rect x="468" y="634" width="149" height="5" rx="2.5" fill="#fff6d4" opacity=".65"/>
+  <path d="M335 687h39m-39 13h30" stroke="#ac9b7e" stroke-width="5" stroke-linecap="round"/>
+  <path d="M320 736h340l22 28c8 10 1 20-14 20H312c-14 0-21-11-13-20z" fill="#b7a88e"/>
+  <path d="M323 737h333l13 19H310z" fill="#eee3c7"/>
+</svg>
