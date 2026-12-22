@@ -26,6 +26,11 @@ struct Check {
         precondition(Policy.choose(host: "notir.example", routes: routes, health: [:], overrides: [:]).route == nil)
         precondition(Policy.choose(host: "api.example.com", routes: routes, health: health, overrides: ["example.com": a.id, "api.example.com": b.id]).route == b)
         precondition(Policy.choose(host: "example.com", routes: routes, health: health, overrides: [:], previous: b.id).route == b)
+        let dns = try DNSProbe.request(for: "api.example.com", resolver: "https://resolver.example/dns-query?type=AAAA")
+        precondition(dns.url?.query() == "name=api.example.com&type=A")
+        let fixture = Data(#"{"Status":0,"Answer":[{"type":5,"data":"alias.example."},{"type":1,"data":"192.0.2.2"},{"type":1,"data":"192.0.2.2"}]}"#.utf8)
+        let answer = try DNSProbe.decode(fixture)
+        precondition(answer.addresses == ["192.0.2.2"] && answer.status == 0)
         if CommandLine.arguments.count >= 2 {
             let url = try Probe.validate(CommandLine.arguments[1])
             let result = await Probe.measure(route: .direct, url: url)

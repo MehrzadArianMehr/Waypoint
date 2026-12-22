@@ -85,6 +85,9 @@ private struct Dashboard: View {
     @State private var destination = "example.com"
     @State private var override: UUID = Route.direct.id
     @State private var showImport = false
+    @State private var dnsResolver = "https://cloudflare-dns.com/dns-query"
+    @State private var dnsStatus = ""
+    @State private var checkingDNS = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -138,6 +141,13 @@ private struct Dashboard: View {
                     }
                 }
             }
+            DisclosureGroup("DNS lookup") {
+                HStack {
+                    TextField("HTTPS JSON resolver", text: $dnsResolver)
+                    Button("Query A Records") { queryDNS() }.disabled(checkingDNS || destination.isEmpty)
+                }
+                if !dnsStatus.isEmpty { Text(dnsStatus).font(.caption).textSelection(.enabled) }
+            }
             Text(model.status).font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
@@ -157,6 +167,21 @@ private struct Dashboard: View {
                     }.disabled(share.isEmpty)
                 }
             }.frame(width: 460).padding(20)
+        }
+    }
+
+    private func queryDNS() {
+        checkingDNS = true
+        dnsStatus = "Querying…"
+        let name = destination
+        let resolver = dnsResolver
+        Task {
+            defer { checkingDNS = false }
+            do {
+                let result = try await DNSProbe.resolve(name, resolver: resolver)
+                dnsStatus = result.addresses.isEmpty ? "No IPv4 records · DNS status \(result.status)" :
+                    result.addresses.joined(separator: ", ")
+            } catch { dnsStatus = error.localizedDescription }
         }
     }
 }

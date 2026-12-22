@@ -56,7 +56,7 @@ public enum Probe {
     }
 }
 
-private final class ProbeDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class ProbeDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var proxied = false
     var usedProxy: Bool { lock.withLock { proxied } }
