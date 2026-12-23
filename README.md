@@ -1,6 +1,6 @@
 # Waypoint
 
-<img src="Resources/Waypoint.svg" width="128" alt="An early Macintosh with blue accents on a white background">
+<img src="Resources/Waypoint.png" width="128" alt="An early Macintosh with a blue screen on a white tile">
 
 Waypoint Route Lab is a macOS 15+ prototype for importing profiles, measuring routes, and previewing a routing decision before enabling a system tunnel.
 
