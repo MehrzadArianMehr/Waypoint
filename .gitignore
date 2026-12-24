@@ -1,4 +1,5 @@
 .build/
+.engine/
 .swiftpm/
 dist/
 .DS_Store

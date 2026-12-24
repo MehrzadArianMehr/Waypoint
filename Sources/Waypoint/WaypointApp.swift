@@ -1,187 +1,205 @@
-import AppKit
 import SwiftUI
 import WaypointCore
 
-@MainActor
-private final class WaypointModel: ObservableObject {
-    @Published var routes: [Route] = [.direct]
-    @Published var health: [UUID: Health] = [:]
-    @Published var overrides: [String: UUID] = [:]
-    @Published var status = "No routes measured"
-    @Published var testing = false
-    private var preferred: UUID?
-
-    func add(_ text: String) throws {
-        let batch = try ProfileImport.readBatch(text)
-        routes.append(contentsOf: batch.routes)
-        var result = "\(batch.routes.count) profile(s) added"
-        let metadata = batch.routes.filter { !$0.transport.usable }.count
-        if metadata > 0 { result += " · \(metadata) require a tunnel core" }
-        if !batch.rejectedLines.isEmpty {
-            result += " · skipped \(batch.rejectedLines.count) invalid line(s)"
-        }
-        status = result
-    }
-
-    func test(_ input: String) {
-        guard !testing else { return }
-        do {
-            let url = try Probe.validate(input)
-            testing = true
-            status = "Measuring routes…"
-            let candidates = routes
-            Task {
-                health = await withTaskGroup(of: (UUID, Health).self) { group in
-                    for route in candidates {
-                        group.addTask { (route.id, await Probe.measure(route: route, url: url)) }
-                    }
-                    var results: [UUID: Health] = [:]
-                    for await (id, result) in group { results[id] = result }
-                    return results
-                }
-                preferred = Policy.choose(host: "probe.example", routes: routes, health: health,
-                                          overrides: [:], previous: preferred).route?.id
-                let eligible = health.values.filter { $0.latency != nil }.count
-                status = "\(eligible) of \(candidates.count) routes reached the probe URL"
-                testing = false
-            }
-        } catch { status = error.localizedDescription }
-    }
-
-    func decision(for host: String) -> Decision? {
-        Policy.host(host).map { Policy.choose(host: $0, routes: routes, health: health, overrides: overrides, previous: preferred) }
-    }
-
-    func remove(_ route: Route) {
-        guard route.transport != .direct else { return }
-        routes.removeAll { $0.id == route.id }
-        health.removeValue(forKey: route.id)
-        overrides = overrides.filter { $0.value != route.id }
-    }
-}
-
 @main
 struct WaypointApp: App {
-    @StateObject private var model = WaypointModel()
-    @Environment(\.openWindow) private var openWindow
+    @NSApplicationDelegateAdaptor private var delegate: Delegate
+    @State private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup("Waypoint", id: "routes") {
-            Dashboard(model: model).frame(minWidth: 745, minHeight: 530)
+        Window("Waypoint", id: "main") {
+            MainWindow()
+                .environment(model)
+                .frame(minWidth: 860, minHeight: 600)
+                .onAppear { delegate.model = model; model.start() }
         }
-        MenuBarExtra("Waypoint", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
-            Text(model.status)
-            Button("Open Route Lab") { openWindow(id: "routes"); NSApp.activate() }
-            Divider()
-            Button("Quit Waypoint") { NSApp.terminate(nil) }
+        .defaultSize(width: 980, height: 700)
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Quick Scan") { model.scan(.quick) }.keyboardShortcut("r")
+                Button("Advanced Scan") { model.scan(.advanced) }.keyboardShortcut("r", modifiers: [.command, .shift])
+                Divider()
+                Button(model.phase == .off ? "Connect" : "Disconnect") { model.toggle() }.keyboardShortcut("k")
+            }
+        }
+
+        MenuBarExtra {
+            MenuPanel().environment(model)
+        } label: {
+            Image(systemName: model.phase == .on ? "point.topleft.down.to.point.bottomright.curvepath.fill" : "point.topleft.down.to.point.bottomright.curvepath")
+                .accessibilityLabel(model.phase == .on ? "Waypoint, connected" : "Waypoint, not connected")
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+final class Delegate: NSObject, NSApplicationDelegate {
+    @MainActor var model: AppModel?
+
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { model?.quit() } }
+
+    #if DEBUG
+    /// `WAYPOINT_SNAPSHOT=folder` saves a picture of every page and quits.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let folder = ProcessInfo.processInfo.environment["WAYPOINT_SNAPSHOT"] else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(9))
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                NSApp.appearance = NSAppearance(named: appearance)
+                for page in Page.allCases {
+                    NotificationCenter.default.post(name: .showPage, object: page)
+                    try? await Task.sleep(for: .milliseconds(900))
+                    guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.resizable) && $0.frame.width > 600 }), let view = window.contentView?.superview,
+                          let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                    view.cacheDisplay(in: view.bounds, to: bitmap)
+                    let name = "\(page.rawValue)-\(appearance == .aqua ? "light" : "dark").png"
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: name))
+                }
+            }
+            NSApp.terminate(nil)
+        }
+    }
+    #endif
+}
+
+extension Notification.Name { static let showPage = Notification.Name("showPage") }
+
+enum Page: String, CaseIterable, Identifiable {
+    case connect, servers, route, sites, apps, settings
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .connect: "Connection"
+        case .servers: "Servers"
+        case .route: "Multi-hop"
+        case .sites: "Sites"
+        case .apps: "VPN Apps"
+        case .settings: "Settings"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .connect: "bolt.horizontal"
+        case .servers: "server.rack"
+        case .route: "point.topleft.down.to.point.bottomright.curvepath"
+        case .sites: "globe"
+        case .apps: "square.stack.3d.up"
+        case .settings: "gearshape"
         }
     }
 }
 
-private struct Dashboard: View {
-    @ObservedObject var model: WaypointModel
-    @State private var share = ""
-    @State private var probe = ""
-    @State private var destination = "example.com"
-    @State private var override: UUID = Route.direct.id
-    @State private var showImport = false
-    @State private var dnsResolver = "https://cloudflare-dns.com/dns-query"
-    @State private var dnsStatus = ""
-    @State private var checkingDNS = false
+struct MainWindow: View {
+    @Environment(AppModel.self) private var model
+    @State private var page: Page = .connect
+
+    var body: some View {
+        @Bindable var model = model
+        NavigationSplitView {
+            List(Page.allCases, selection: Binding(get: { page }, set: { page = $0 ?? page })) { page in
+                Label(page.title, systemImage: page.icon).badge(badge(page)).tag(page)
+            }
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+        } detail: {
+            Group {
+                switch page {
+                case .connect: ConnectionPage(page: $page)
+                case .servers: ServersPage()
+                case .route: RoutePage()
+                case .sites: SitesPage()
+                case .apps: AppsPage()
+                case .settings: SettingsPage()
+                }
+            }
+            .navigationTitle(page.title)
+            .safeAreaInset(edge: .bottom) {
+                if model.needsReconnect {
+                    HStack {
+                        Text("Your changes start with the next connection.")
+                        Spacer()
+                        Button("Reconnect Now") { model.reconnect() }
+                    }
+                    .padding(12).background(.bar)
+                }
+            }
+        }
+        .alert(model.notice?.title ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
+            Button("OK") {}
+        } message: { Text(model.notice?.text ?? "") }
+        .onReceive(NotificationCenter.default.publisher(for: .showPage)) { if let page = $0.object as? Page { self.page = page } }
+    }
+
+    private func badge(_ page: Page) -> Int {
+        switch page {
+        case .servers: model.servers.count
+        case .apps: model.apps.count
+        case .sites: model.preferences.rules.count
+        default: 0
+        }
+    }
+}
+
+/// The panel under the menu bar icon.
+struct MenuPanel: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Waypoint").font(.largeTitle.bold())
-                    Text("Route Lab · app-only diagnostics").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.statusTitle).font(.headline)
+                    Text(model.statusDetail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Spacer()
-                Button("Import Profile", systemImage: "plus") { showImport = true }
+                Toggle("VPN", isOn: Binding(get: { model.phase == .on || model.phase == .connecting }, set: { _ in model.toggle() }))
+                    .toggleStyle(.switch).labelsHidden().disabled(model.phase == .stopping || model.servers.isEmpty)
+            }
+            if model.phase == .on { TrafficRates() }
+            Divider()
+            if let mode = model.scanMode {
+                HStack {
+                    ProgressView(value: Double(model.scanDone), total: Double(max(model.scanTotal, 1)))
+                    Button("Stop") { model.cancelScan() }.controlSize(.small)
+                }
+                .help(mode == .quick ? "Quick scan" : "Advanced scan")
+            } else {
+                HStack {
+                    Button("Quick Scan") { model.scan(.quick) }
+                    Button("Advanced Scan") { model.scan(.advanced) }
+                }
+                .disabled(model.servers.isEmpty)
             }
             HStack {
-                TextField("Probe URL, e.g. https://example.com", text: $probe)
-                Button("Measure Routes") { model.test(probe) }
-                    .disabled(probe.isEmpty || model.testing)
+                Button("Open Waypoint") { openWindow(id: "main"); NSApp.activate() }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
             }
-            List(model.routes) { route in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(route.name).font(.headline)
-                        Text(route.transport == .direct ? "No explicit proxy" : "\(route.transport.rawValue.uppercased()) · \(route.endpoint)")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(model.health[route.id]?.message ?? (route.transport.usable ? "Not measured" : "Requires tunnel core"))
-                        .font(.caption).foregroundStyle(.secondary)
-                    if route.transport != .direct {
-                        Button("Remove", systemImage: "minus.circle") { model.remove(route) }
-                            .labelStyle(.iconOnly).disabled(model.testing)
-                    }
-                }
-            }
-            GroupBox("Preview a destination") {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack {
-                        TextField("Domain", text: $destination)
-                        Picker("Override", selection: $override) {
-                            ForEach(model.routes) { route in Text(route.name).tag(route.id) }
-                        }.fixedSize()
-                        Button("Set") {
-                            if let host = Policy.host(destination), model.routes.contains(where: { $0.id == override }) {
-                                model.overrides[host] = override
-                            }
-                        }
-                        Button("Clear") {
-                            if let host = Policy.host(destination) { model.overrides.removeValue(forKey: host) }
-                        }
-                    }
-                    if let decision = model.decision(for: destination) {
-                        Text("\(decision.route?.name ?? "Unrouted") · \(decision.reason)").font(.callout)
-                    }
-                }
-            }
-            DisclosureGroup("DNS lookup") {
-                HStack {
-                    TextField("HTTPS JSON resolver", text: $dnsResolver)
-                    Button("Query A Records") { queryDNS() }.disabled(checkingDNS || destination.isEmpty)
-                }
-                if !dnsStatus.isEmpty { Text(dnsStatus).font(.caption).textSelection(.enabled) }
-            }
-            Text(model.status).font(.caption).foregroundStyle(.secondary)
         }
-        .padding(20)
-        .sheet(isPresented: $showImport) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Import a route").font(.title2.bold())
-                Text("Paste share links, a plain or Base64 subscription body, or a WireGuard config. Profiles stay in this session.")
-                    .foregroundStyle(.secondary)
-                TextEditor(text: $share).frame(minHeight: 120).font(.body.monospaced())
-                HStack {
-                    Button("Cancel") { share = ""; showImport = false }
-                    Spacer()
-                    Button("Import") {
-                        defer { share = "" }
-                        do { try model.add(share) } catch { model.status = error.localizedDescription }
-                        showImport = false
-                    }.disabled(share.isEmpty)
-                }
-            }.frame(width: 460).padding(20)
+        .padding(16).frame(width: 300)
+        .onAppear { model.start() }
+    }
+}
+
+extension AppModel {
+    var statusTitle: String {
+        switch phase {
+        case .off: "Not connected"
+        case .connecting: "Connecting…"
+        case .on: isResponding ? "Connected" : "Not responding"
+        case .stopping: "Disconnecting…"
         }
     }
 
-    private func queryDNS() {
-        checkingDNS = true
-        dnsStatus = "Querying…"
-        let name = destination
-        let resolver = dnsResolver
-        Task {
-            defer { checkingDNS = false }
-            do {
-                let result = try await DNSProbe.resolve(name, resolver: resolver)
-                dnsStatus = result.addresses.isEmpty ? "No IPv4 records · DNS status \(result.status)" :
-                    result.addresses.joined(separator: ", ")
-            } catch { dnsStatus = error.localizedDescription }
+    var statusDetail: String {
+        let names = routeServers.map(\.name).joined(separator: " → ")
+        switch phase {
+        case .off where servers.isEmpty: return "Add a server to begin."
+        case .off: return names.isEmpty ? "\(servers.count) servers, not scanned yet" : "Ready: \(names)"
+        case .on: return names
+        default: return names
         }
     }
 }

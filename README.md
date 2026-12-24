@@ -2,14 +2,74 @@
 
 <img src="Resources/Waypoint.png" width="128" alt="An early Macintosh with a blue screen on a white tile">
 
-Waypoint Route Lab is a macOS 15+ prototype for importing profiles, measuring routes, and previewing a routing decision before enabling a system tunnel.
+One place for every VPN on your Mac. Waypoint finds the VPN apps you have, measures their servers, connects through the best one, and can send your traffic through several servers in a row.
 
-1. Run `./scripts/build-app.sh`, then open `dist/Waypoint.app`.
-2. Import a standard HTTP CONNECT or SOCKS5 proxy URL. VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC and WireGuard endpoint metadata can be previewed. You can also paste a plain-text or Base64 subscription body; unsupported entries are counted without displaying their contents. This version does not fetch subscription URLs.
-3. Enter an HTTP(S) URL you intend to probe and select **Measure Routes**. A profile is considered reachable when that URL returns a 2xx response and macOS confirms it used the requested proxy. Some destinations, such as localhost, bypass proxies on macOS.
-4. Preview a destination, or create an exact-domain/domain-suffix override. `.ir` and local names default to Direct; other destinations choose the fastest measured proxy with a small switching margin. The tool reports when no proxy is eligible.
-5. In **DNS lookup**, use an HTTPS JSON DNS resolver to look up A records for the preview destination. This is a one-off diagnostic and does not change system DNS.
+For macOS 15 or later, on Intel and Apple Silicon.
 
-This prototype uses ephemeral sessions and does not apply machine-wide proxy, DNS or VPN settings. It does not save imported secrets after quitting. The additional protocols are metadata-only; they are not connected to a tunnel or a sing-box runtime. There is no domain or connection log for other applications. A real tunnel build needs a configured macOS Network Extension signing/provisioning setup and a pinned libbox integration.
+## What it does
 
-Run `swift run waypoint-check` for local routing and parser checks. Optionally pass a URL to test the Direct probe against a server you control.
+- **Finds your VPN apps.** It knows 738 VPN and proxy apps by name, and recognizes others by how they are built.
+- **Checks the road in order.** First your modem, then Google without a VPN, then the servers. You see which part is broken.
+- **Ranks servers.** Each one gets five pings and a real web request through it. Lost packets count against it.
+  - **Quick** checks the ten best servers from last time.
+  - **Advanced** checks every server.
+- **Multi-hop.** Your traffic visits two or more servers in a row, for example Germany and then the USA. The first server knows your address but not where you go. The last one knows where you go but not your address.
+- **Chooses a road per site.** Iranian sites go direct and the rest goes through the VPN. You can change that for any site while connected.
+- **Recovers by itself.** When a server stops answering, Waypoint moves to another one.
+
+## Add servers
+
+| From | How |
+|---|---|
+| Another VPN app | **VPN Apps**, then **Copy Servers** |
+| A provider | Paste the subscription address or server links under **Servers** |
+| WireGuard or OpenVPN | Choose the `.conf` or `.ovpn` file |
+
+It connects with VLESS (also Reality and Vision), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, WireGuard, OpenVPN, SOCKS5 and HTTP.
+
+**nekoray** is read in its own format. For other apps, Waypoint looks for links, subscriptions and configurations in their saved data. Some apps encrypt that data. If nothing is found, copy the subscription link out of the app and paste it.
+
+**ExpressVPN** doesn't reveal its servers' addresses, so they can't be ranked with the others. Waypoint can switch its location. When ExpressVPN is on, it becomes the first stop of your route. To make it the last stop, add one of the manual OpenVPN files from your ExpressVPN account.
+
+## What it covers
+
+Choose this under **Settings**:
+
+- **Whole Mac** covers every app. macOS asks for your password each time you connect.
+- **Browsers and apps that use the Mac's proxy** needs no password. Some apps ignore the proxy.
+- **Only apps I set up myself** opens a local proxy at `127.0.0.1:17890` and changes nothing else.
+
+## Limits
+
+- There is no kill switch. If the engine stops, Waypoint tells you, but apps go back to your normal connection.
+- A chain of servers makes you harder to trace. It doesn't make you anonymous: sites still recognize accounts, cookies and browsers.
+- XHTTP, mKCP and ShadowsocksR servers aren't supported. Hysteria2 and TUIC can't come right after a Shadowsocks server.
+- The app isn't notarized. On first launch, open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+## Build it
+
+You need the macOS command-line developer tools and [Go](https://go.dev/dl) 1.24 or later.
+
+```bash
+scripts/build-app.sh
+```
+
+This writes `dist/Waypoint.app` for both architectures. The first run also builds the connection engine from source, which takes several minutes.
+
+```bash
+swift run waypoint-check
+```
+
+This tests the parsers, the ranking and the routing rules. To also send real traffic through a local server for every protocol, and through chains of them:
+
+```bash
+swift run waypoint-check --live .engine/sing-box .engine
+```
+
+## Your data
+
+Servers and their passwords are kept in `~/Library/Application Support/Waypoint/state.json`, which only your account can read. Waypoint has no analytics and no server of its own. A scan contacts your servers and `gstatic.com`.
+
+## Credits
+
+The connection engine is [sing-box](https://github.com/SagerNet/sing-box) 1.14.10, a separate program under the GPL version 3. Its license is inside the app. The lists of Iranian sites and addresses come from [sing-geosite](https://github.com/SagerNet/sing-geosite) and [sing-geoip](https://github.com/SagerNet/sing-geoip), which includes GeoLite2 data created by MaxMind. The app list was compiled from Homebrew, winget, the App Store and the apps' own source code.
