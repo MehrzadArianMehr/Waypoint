@@ -131,7 +131,7 @@ func checkApps() async throws {
     expect(AppScanner.inspect(try app("Known", "com.other.thing"), catalog: catalog, running: []) == nil, "a shared name isn't enough")
     expect(AppScanner.inspect(try app("New", "com.new.app", tool: "xray-darwin-arm64"), catalog: catalog, running: [])?.evidence == .engine("xray"), "found by engine")
     expect(AppScanner.inspect(try app("Notes", "com.notes.app", tool: "clashing"), catalog: catalog, running: []) == nil, "similar tool names don't count")
-    expect(ExpressVPN.parse("smart\nusa-new-york\nuk-london\nError: x\n").map(\.name) == ["Best location", "USA New York", "UK London"], "ExpressVPN locations")
+    expect(ExpressVPN.parse("smart\nusa-new-york\nuk-london\nError: x\n").map(\.name) == ["Best location", "UK London", "USA New York"], "ExpressVPN locations")
 }
 
 func checkNetwork() {

@@ -113,7 +113,7 @@ struct Live {
         let dead = link("vless://\(id)@127.0.0.1:9?security=tls#dead")!
         let scan = try await waypoint.startScan(usable + [dead])
         let results = Results()
-        await Scanner.run(usable + [dead], interface: nil, tryRequest: { await scan.api.delay(of: $0.id) }) { await results.add($0) }
+        await Scanner.run(usable + [dead], interface: await LocalRoute.current()?.interface, tryRequest: { await scan.api.delay(of: $0.id) }) { await results.add($0) }
         for server in usable {
             let result = await results.all[server.id]
             print("  \(server.name.padding(toLength: 14, withPad: " ", startingAt: 0)) \(result?.throughServer.map { "\(Int($0)) ms" } ?? "no answer")")

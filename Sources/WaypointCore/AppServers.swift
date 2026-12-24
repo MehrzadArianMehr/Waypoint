@@ -274,6 +274,7 @@ public struct ExpressVPN: Sendable {
     static func parse(_ output: String) -> [Location] {
         output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && $0.allSatisfy { $0.isLowercase || $0.isNumber || $0 == "-" } }.map(Location.init)
+            .sorted { $0.id == "smart" || ($1.id != "smart" && $0.name.localizedStandardCompare($1.name) == .orderedAscending) }
     }
 
     public func isConnected() async -> Bool {

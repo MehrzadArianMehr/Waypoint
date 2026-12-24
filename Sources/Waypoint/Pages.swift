@@ -40,7 +40,7 @@ struct Note: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
     }
 }
 
@@ -366,10 +366,9 @@ struct AppsPage: View {
                     }
                     .padding(.vertical, 5)
                 }
+                Note("Waypoint knows \(model.catalog.apps.count) VPN apps and \(model.catalog.protocols.count) protocols, and finds others by how they're built. It reads an app's servers only when you press Copy Servers, and nothing leaves this Mac.")
             } header: {
                 Text("On this Mac")
-            } footer: {
-                Note("Waypoint knows \(model.catalog.apps.count) VPN apps and \(model.catalog.protocols.count) protocols, and finds others by how they're built. It reads an app's servers only when you press Copy Servers, and nothing leaves this Mac.")
             }
             if express != nil, !model.expressLocations.isEmpty {
                 Section {
@@ -381,10 +380,9 @@ struct AppsPage: View {
                     ForEach(model.expressLocations.filter { expressSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(expressSearch) }.prefix(expressSearch.isEmpty ? 6 : 40)) { location in
                         HStack { Text(location.name); Spacer(); Button("Connect") { model.connectExpress(location) } }
                     }
+                    Note("ExpressVPN keeps its servers' addresses private, so they can't be ranked with the others. Waypoint can switch its location for you.")
                 } header: {
                     Text("ExpressVPN")
-                } footer: {
-                    Note("ExpressVPN keeps its servers' addresses private, so they can't be ranked with the others. Waypoint can switch its location for you.")
                 }
             }
         }

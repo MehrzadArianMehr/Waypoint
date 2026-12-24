@@ -51,7 +51,8 @@ public enum Pinger {
     /// Times TCP handshakes. The name is resolved first, so DNS isn't counted.
     public static func tcp(_ host: String, port: Int, count: Int = 5, interface: String? = nil, timeout: Double = 2.5) async -> Ping {
         guard let address = await resolve(host, port: port) else { return Ping(method: .tcp, sent: count, times: []) }
-        let index = interface.map { if_nametoindex($0) } ?? 0
+        // A proxy on this Mac isn't reached through any network card.
+        let index = isLoopback(address) ? 0 : interface.map { if_nametoindex($0) } ?? 0
         var times: [Double] = []
         for attempt in 0..<count {
             if Task.isCancelled { break }
@@ -85,6 +86,16 @@ public enum Pinger {
                 next = info.pointee.ai_next
             }
             return (found.first { $0.0 == AF_INET } ?? found.first)?.1
+        }
+    }
+
+    static func isLoopback(_ address: Data) -> Bool {
+        address.withUnsafeBytes { bytes in
+            switch Int32(bytes.loadUnaligned(as: sockaddr.self).sa_family) {
+            case AF_INET: return UInt32(bigEndian: bytes.loadUnaligned(as: sockaddr_in.self).sin_addr.s_addr) >> 24 == 127
+            case AF_INET6: var host = bytes.loadUnaligned(as: sockaddr_in6.self).sin6_addr; return memcmp(&host, [UInt8](repeating: 0, count: 15) + [1], 16) == 0
+            default: return false
+            }
         }
     }
 
