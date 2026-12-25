@@ -16,6 +16,9 @@ public struct Server: Codable, Identifiable, Equatable, Sendable {
     public let settings: JSON
     /// Where it came from: an app's name, a subscription's name or "Added by you".
     public var source: String
+    /// The address of the subscription that lists it, if one does. Names can
+    /// repeat, so this decides what an update may remove.
+    public var subscription: String?
 
     public init(name: String, type: String, host: String, port: Int, settings: JSON, source: String = "Added by you") {
         let canonical = (try? settings.encoded(pretty: false)) ?? Data()

@@ -10,10 +10,10 @@ For macOS 15 or later, on Intel and Apple Silicon.
 
 - **Finds your VPN apps.** It knows 738 VPN and proxy apps by name, and recognizes others by how they are built.
 - **Checks the road in order.** First your modem, then Google without a VPN, then the servers. You see which part is broken.
-- **Ranks servers.** Each one gets five pings and a real web request through it. Lost packets count against it.
+- **Ranks servers.** Each one gets five pings and a real web request through it. Lost packets count against it. A server gets a second try before it counts as dead.
   - **Quick** checks the ten best servers from last time.
   - **Advanced** checks every server.
-- **Multi-hop.** Your traffic visits two or more servers in a row, for example Germany and then the USA. The first server knows your address but not where you go. The last one knows where you go but not your address.
+- **Multi-hop.** Your traffic visits two or more servers in a row, for example Germany and then the USA. The first server knows your address but not where you go. The last one knows where you go but not your address. While a route is set, scans skip every stop after the first, so those servers never see your address.
 - **Chooses a road per site.** Iranian sites go direct and the rest goes through the VPN. You can change that for any site while connected.
 - **Recovers by itself.** When a server stops answering, Waypoint moves to another one.
 
@@ -35,12 +35,14 @@ It connects with VLESS (also Reality and Vision), VMess, Trojan, Shadowsocks, Hy
 
 Choose this under **Settings**:
 
-- **Whole Mac** covers every app. macOS asks for your password each time you connect.
+- **Whole Mac** covers every app. macOS asks for your password each time you connect. Waypoint then checks that site names are looked up through the VPN, and tells you if they aren't.
 - **Browsers and apps that use the Mac's proxy** needs no password. Some apps ignore the proxy.
 - **Only apps I set up myself** opens a local proxy at `127.0.0.1:17890` and changes nothing else.
 
 ## Limits
 
+- **Whole Mac** has been tested in parts, but not yet as a complete connection. If it gives you trouble, use the proxy setting.
+- With the proxy settings, an Iranian site that is missing from the list goes through the VPN. Add it under **Sites** to send it direct.
 - There is no kill switch. If the engine stops, Waypoint tells you, but apps go back to your normal connection.
 - A chain of servers makes you harder to trace. It doesn't make you anonymous: sites still recognize accounts, cookies and browsers.
 - XHTTP, mKCP and ShadowsocksR servers aren't supported. Hysteria2 and TUIC can't come right after a Shadowsocks server.
@@ -68,7 +70,7 @@ swift run waypoint-check --live .engine/sing-box .engine
 
 ## Your data
 
-Servers and their passwords are kept in `~/Library/Application Support/Waypoint/state.json`, which only your account can read. Waypoint has no analytics and no server of its own. A scan contacts your servers and `gstatic.com`.
+Servers and their passwords are kept in `~/Library/Application Support/Waypoint/state.json`, which only your account can read. Waypoint has no analytics and no server of its own. The connection check contacts `google.com`, and a scan contacts your servers and `gstatic.com`. Waypoint loads a subscription it finds in another app only after you approve its address.
 
 ## Credits
 

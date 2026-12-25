@@ -75,7 +75,9 @@ struct Live {
 
         func serverConfig(_ endpoints: [JSON]) -> JSON {
             ["log": ["level": "info", "output": .string(file("server.log"))], "dns": ["servers": [["type": "local", "tag": "l"]], "strategy": "ipv4_only"],
-             "inbounds": .array(inbounds), "outbounds": [["type": "direct", "tag": "direct"]], "endpoints": .array(endpoints), "route": ["default_domain_resolver": "l"]]
+             "inbounds": .array(inbounds + [["type": "http", "tag": "attack", "listen": "127.0.0.1", "listen_port": 21180]]),
+             "outbounds": [["type": "direct", "tag": "direct"]], "endpoints": .array(endpoints),
+             "route": ["default_domain_resolver": "l", "rules": [["inbound": ["attack"], "outbound": "wg"]], "final": "direct"]]
         }
         // OpenVPN's server options are checked first, so a mismatch there
         // doesn't hide the other protocols.
@@ -122,7 +124,7 @@ struct Live {
             if !server.isEndpoint { expect(result?.works == true, "\(server.name) carries traffic") }
         }
         expect(await results.all[dead.id]?.works == false, "a dead server is reported dead")
-        if ProcessInfo.processInfo.environment["SHOW_LOG"] != nil { print(waypoint.log(of: scan)) }
+        if ProcessInfo.processInfo.environment["SHOW_LOG"] != nil { print(waypoint.log(of: scan)); print("server:", serverLog()) }
         await waypoint.stop(scan)
         expect(waypoint.status(of: scan) != .running, "the scan engine stops")
 
@@ -147,6 +149,11 @@ struct Live {
         expect(await visit("https://example.org/") == 0, "a blocked site doesn't open")
         _ = await visit("https://www.digikala.com/")
         expect(serverLog().contains("digikala.com"), "a rule can send an Iranian site through the VPN")
+        func lookup(_ name: String) async -> String {
+            await Command.run("/usr/bin/curl", ["-s", "-m", "10", "-H", "Authorization: Bearer \(session.api.secret)", "http://127.0.0.1:\(session.api.port)/dns/query?name=\(name)&type=A"]).output
+        }
+        expect(await lookup("t3." + session.checkName).contains(Config.tunnelDNS), "the engine answers the name that proves lookups reach it")
+        expect(await !lookup("nas.lan").contains("8.8.8.8") && !serverLog().contains("nas.lan"), "names at home stay at home")
         expect(await session.api.select(ss.id), "switching servers")
         expect(await visit("https://www.wikipedia.org/") < 400 && serverLog().contains("inbound/shadowsocks[ss-aead]"), "the new server carries traffic")
         _ = await usedDirect("example.com")
@@ -174,6 +181,12 @@ struct Live {
             expect(log.contains { $0.contains("[\(seen)]") && $0.contains("example.net") } || log.contains { $0.contains("[\(seen)]") && $0.contains("inbound connection to") }, "\(second) carries the last leg")
             expect(!entry.isEmpty && !entry.contains { $0.contains("example.net") }, "\(first) never learns the site")
             expect(entry.contains { $0.contains("127.0.0.1:\(b.port)") }, "\(first) only sees \(second)")
+            if second == "wireguard" {
+                // The WireGuard server tries to open Waypoint's own control
+                // port. Answering at all, even with an error, is a failure.
+                let reply = await Command.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-m", "6", "-x", "http://127.0.0.1:21180", "-w", "%{http_code}", "http://10.77.0.2:\(session.api.port)/version"]).output
+                expect(serverLog().contains("[attack]") && !reply.hasSuffix("401") && !reply.hasSuffix("200"), "a WireGuard server can't reach this Mac (\(reply))")
+            }
             if ProcessInfo.processInfo.environment["SHOW_LOG"] != nil { print(log.suffix(14).joined(separator: "\n")); print("client:", waypoint.log(of: session)) }
             await waypoint.stop(session)
         }
@@ -188,13 +201,14 @@ struct Live {
         try Config.scan(servers: [ws], runtime: .init(apiPort: 21099, secret: "x", rulesFolder: orphan, hasIranLists: false)).encoded().write(to: orphan.appending(path: "c.json"))
         let watcher = Process()
         watcher.executableURL = URL(fileURLWithPath: "/bin/bash")
-        watcher.arguments = ["-c", Engine.supervisor, "waypoint", "\(helper.processIdentifier)", engine.path, orphan.appending(path: "c.json").path, orphan.path, orphan.appending(path: "stop").path, "x", "0", "", "", ""]
+        watcher.arguments = ["-c", Engine.supervisor, "waypoint", "\(helper.processIdentifier)", engine.path, orphan.appending(path: "c.json").path, orphan.path, orphan.appending(path: "stop").path, "x", "0", "", "", "", "", "", ""]
         try watcher.run()
         let api = EngineAPI(port: 21099, secret: "x")
         try await Task.sleep(for: .seconds(2))
         expect(await api.isUp(), "the engine runs while its owner lives")
         try await Task.sleep(for: .seconds(4))
         expect(await !api.isUp() && !watcher.isRunning, "the engine stops when its owner is gone")
+        expect((try? Data(contentsOf: orphan.appending(path: "config.json")))?.isEmpty == true, "no passwords stay behind")
     }
 
     actor Results {

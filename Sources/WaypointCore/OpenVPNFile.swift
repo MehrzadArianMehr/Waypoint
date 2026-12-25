@@ -57,8 +57,16 @@ public enum OpenVPNFile {
         for (tag, type) in [("tls-auth", "tls_auth"), ("tls-crypt", "tls_crypt"), ("tls-crypt-v2", "tls_crypt_v2")] {
             guard let key = blocks[tag] else { continue }
             var wrap: JSON = ["type": .string(type), "key": .strings(key.filter { !$0.hasPrefix("#") })]
-            if type == "tls_auth", let direction = value("key-direction") { wrap["direction"] = direction == "1" ? "client" : "server" }
+            // Some files give the direction as `tls-auth [inline] 1`.
+            if type == "tls_auth", let direction = value("key-direction") ?? options["tls-auth"]?.first?.dropFirst().first { wrap["direction"] = direction == "1" ? "client" : "server" }
             tls["control_wrap"] = wrap
+        }
+
+        // Old servers mark their certificate in the Netscape way instead of the
+        // one the engine checks by default.
+        if let kind = value("ns-cert-type") {
+            tls["ns_certificate_type"] = .string(kind)
+            tls["remote_certificate_tls"] = "none"
         }
 
         var settings: JSON = ["type": "openvpn-client", "tls": tls, "network": .string(first.network)]
@@ -76,6 +84,17 @@ public enum OpenVPNFile {
         settings["data_ciphers"] = .strings(ciphers)
         if let auth = value("auth") { settings["auth"] = .string(auth.uppercased()) }
         if first.network == "udp", let fragment = value("fragment").flatMap(Int.init), fragment >= 68 { settings["fragment"] = .number(Double(fragment)) }
+        // Even "off" changes how packets are framed, so it can't be left out.
+        if let words = options["comp-lzo"]?.first {
+            let mode = words.first ?? "adaptive"
+            settings["compression_lzo"] = .string(mode)
+            if ["adaptive", "yes", "asym"].contains(mode) { settings["allow_compression"] = "asym" }
+        }
+        if let words = options["compress"]?.first {
+            let mode = words.first ?? "stub"
+            settings["compression"] = .string(mode)
+            if mode.hasPrefix("lz4") { settings["allow_compression"] = "asym" }
+        }
         if options["auth-user-pass"] != nil {
             settings["username"] = .string(username)
             settings["password"] = .string(password)

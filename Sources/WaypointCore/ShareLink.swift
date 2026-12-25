@@ -26,6 +26,7 @@ public enum ShareLink {
         let body = String(text[range.upperBound...])
         if scheme == "vmess", let server = try vmessJSON(body) { return server }
         if scheme == "ss" { return try shadowsocks(body) }
+        if ["vless", "vmess"].contains(scheme), let server = try shadowrocket(scheme, body) { return server }
 
         let link = try Link(body)
         switch scheme {
@@ -117,6 +118,18 @@ public enum ShareLink {
     static func uuid(_ text: String) throws -> String {
         guard UUID(uuidString: text) != nil else { throw LinkError.malformed }
         return text.lowercased()
+    }
+
+    /// VLESS and VMess users can also have a UUID without dashes or a short
+    /// name of their own, which the engine turns into a UUID as Xray does.
+    static func userID(_ text: String) throws -> String {
+        if UUID(uuidString: text) != nil { return text.lowercased() }
+        if text.count == 32, text.allSatisfy(\.isHexDigit) {
+            let t = Array(text.lowercased())
+            return [0..<8, 8..<12, 12..<16, 16..<20, 20..<32].map { String(t[$0]) }.joined(separator: "-")
+        }
+        guard (1...30).contains(text.utf8.count), text.allSatisfy({ !$0.isWhitespace && !$0.isNewline }) else { throw LinkError.malformed }
+        return text
     }
 
     // MARK: - TLS and transports, shared by VLESS, VMess and Trojan
@@ -212,6 +225,30 @@ public enum ShareLink {
 
     // MARK: - Protocols
 
+    /// Shadowrocket's form: Base64 of `cipher:id@host:port`, then its own
+    /// names for the options. Nil when the link has a different form.
+    private static func shadowrocket(_ scheme: String, _ body: String) throws -> Server? {
+        let head = body.prefix { $0 != "?" && $0 != "#" }
+        guard !head.contains("@"), let plain = base64Text(decoded(head)), let at = plain.lastIndex(of: "@") else { return nil }
+        var link = try Link("x" + plain[at...] + body[head.endIndex...])
+        let user = plain[..<at].split(separator: ":", maxSplits: 1).map(String.init)
+        link.user = user.last ?? ""
+        if user.count == 2 { link.query["encryption"] = scheme == "vmess" ? user[0] : "none" }
+        link.name = link.first("remarks", "remark") ?? link.name
+        switch link.first("obfs") {
+        case "websocket", "ws": link.query["type"] = "ws"
+        case "grpc": link.query["type"] = "grpc"; link.query["servicename"] = link.first("path")
+        case "http": link.query["headertype"] = "http"
+        default: break
+        }
+        if let host = link.first("obfsparam") {
+            link.query["host"] = (try? JSONDecoder().decode(JSON.self, from: Data(host.utf8)))?["Host"]?.stringValue ?? host
+        }
+        if link.flag("tls") { link.query["security"] = link.first("pbk") == nil ? "tls" : "reality" }
+        if link.first("xtls") == "2" { link.query["flow"] = "xtls-rprx-vision" }
+        return scheme == "vmess" ? try vmessURL(link) : try vless(link)
+    }
+
     private static func base(_ type: String, _ host: String, _ port: Int) -> JSON {
         ["type": .string(type), "server": .string(host), "server_port": .number(Double(port))]
     }
@@ -219,7 +256,7 @@ public enum ShareLink {
     private static func vless(_ link: Link) throws -> Server {
         let port = try link.portNumber(default: 443)
         var settings = base("vless", link.host, port)
-        settings["uuid"] = .string(try uuid(link.user))
+        settings["uuid"] = .string(try userID(link.user))
         if let encryption = link.first("encryption"), encryption != "none" { throw LinkError.unsupported("VLESS encryption") }
         try addStream(link, to: &settings, defaultSecurity: "none")
         if let flow = link.first("flow") {
@@ -242,7 +279,7 @@ public enum ShareLink {
     private static func vmessURL(_ link: Link) throws -> Server {
         let port = try link.portNumber()
         var settings = base("vmess", link.host, port)
-        settings["uuid"] = .string(try uuid(link.user))
+        settings["uuid"] = .string(try userID(link.user))
         settings["security"] = .string(vmessCipher(link.first("encryption")))
         try addStream(link, to: &settings, defaultSecurity: "none")
         return Server(name: link.name, type: "vmess", host: link.host, port: port, settings: settings)
@@ -261,14 +298,14 @@ public enum ShareLink {
         func text(_ key: String) -> String? {
             switch json[key] {
             case let .string(value): value.isEmpty ? nil : value
-            case let .number(value): String(Int(value))
+            case let .number(value): Int(exactly: value).map(String.init)
             default: nil
             }
         }
         guard let host = text("add"), isUsableHost(host), let port = text("port").flatMap(Int.init), (1...65535).contains(port),
               let id = text("id") else { throw LinkError.malformed }
         var settings = base("vmess", host, port)
-        settings["uuid"] = .string(try uuid(id))
+        settings["uuid"] = .string(try userID(id))
         settings["security"] = .string(vmessCipher(text("scy")))
         if let alter = text("aid").flatMap(Int.init), alter > 0 { settings["alter_id"] = .number(Double(alter)) }
         var link = try Link("x@\(host.contains(":") ? "[\(host)]" : host):\(port)")
@@ -315,7 +352,7 @@ public enum ShareLink {
             let name = ["obfs-local", "simple-obfs"].contains(parts[0]) ? "obfs-local" : parts[0]
             guard ["obfs-local", "v2ray-plugin"].contains(name) else { throw LinkError.unsupported("The \(parts[0]) plugin") }
             settings["plugin"] = .string(name)
-            if parts.count == 2 { settings["plugin_opts"] = .string(parts[1]) }
+            if parts.count == 2 { settings["plugin_opts"] = .string(SafeSettings.pluginOptions(parts[1])) }
         }
         return Server(name: link.name, type: "shadowsocks", host: link.host, port: port, settings: settings)
     }

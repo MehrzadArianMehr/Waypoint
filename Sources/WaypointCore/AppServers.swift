@@ -152,7 +152,7 @@ public enum AppServers {
             // Apps are full of web addresses. Only ones that look like a
             // provider's list are worth offering.
             let lower = url.lowercased()
-            if ["/sub/", "/sub?", "subscribe", "subscription", "/api/v1/client", "token="].contains(where: lower.contains), Subscription.isAddress(url) {
+            if ["/sub/", "/sub?", "/subscribe", "/subscription", "/api/v1/client"].contains(where: lower.contains), Subscription.isAddress(url) {
                 found.subscriptions.append(url)
             }
         }

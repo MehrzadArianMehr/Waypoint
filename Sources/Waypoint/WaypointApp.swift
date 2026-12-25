@@ -26,8 +26,7 @@ struct WaypointApp: App {
         MenuBarExtra {
             MenuPanel().environment(model)
         } label: {
-            Image(systemName: model.phase == .on ? "point.topleft.down.to.point.bottomright.curvepath.fill" : "point.topleft.down.to.point.bottomright.curvepath")
-                .accessibilityLabel(model.phase == .on ? "Waypoint, connected" : "Waypoint, not connected")
+            MenuIcon().environment(model)
         }
         .menuBarExtraStyle(.window)
     }
@@ -117,7 +116,7 @@ struct MainWindow: View {
             .safeAreaInset(edge: .bottom) {
                 if model.needsReconnect {
                     HStack {
-                        Text("Your changes start with the next connection.")
+                        Text(model.hasLostOuterVPN ? "The VPN underneath turned off or changed." : "Your changes start with the next connection.")
                         Spacer()
                         Button("Reconnect Now") { model.reconnect() }
                     }
@@ -128,6 +127,7 @@ struct MainWindow: View {
         .alert(model.notice?.title ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
             Button("OK") {}
         } message: { Text(model.notice?.text ?? "") }
+        .sheet(isPresented: Binding(get: { !model.foundSubscriptions.isEmpty }, set: { if !$0 { model.foundSubscriptions = [] } })) { FoundSubscriptions() }
         .onReceive(NotificationCenter.default.publisher(for: .showPage)) { if let page = $0.object as? Page { self.page = page } }
     }
 
@@ -138,6 +138,23 @@ struct MainWindow: View {
         case .sites: model.preferences.rules.count
         default: 0
         }
+    }
+}
+
+/// Always on screen, unlike the window, so it also makes sure that messages
+/// such as "The VPN stopped" are seen.
+struct MenuIcon: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Image(systemName: model.phase == .on ? "point.topleft.down.to.point.bottomright.curvepath.fill" : "point.topleft.down.to.point.bottomright.curvepath")
+            .accessibilityLabel(model.phase == .on ? "Waypoint, connected" : "Waypoint, not connected")
+            .onChange(of: model.notice) {
+                guard model.notice != nil else { return }
+                openWindow(id: "main")
+                NSApp.activate()
+            }
     }
 }
 

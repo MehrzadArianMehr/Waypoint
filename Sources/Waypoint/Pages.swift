@@ -178,6 +178,32 @@ struct SubscriptionRow: View {
     }
 }
 
+/// Addresses found in another app's data, for the user to approve.
+struct FoundSubscriptions: View {
+    @Environment(AppModel.self) private var model
+    @State private var chosen: Set<String> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Load these subscriptions?").font(.title2.weight(.semibold))
+            Note("Waypoint found these addresses in your other apps. Loading one contacts its provider. Choose only the ones you know.")
+            List(model.foundSubscriptions) { found in
+                Toggle(isOn: Binding(get: { chosen.contains(found.url) }, set: { if $0 { chosen.insert(found.url) } else { chosen.remove(found.url) } })) {
+                    Text(URL(string: found.url)?.host() ?? found.url)
+                    Text("\(found.app) · \(found.url)").lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .frame(height: 200)
+            HStack {
+                Spacer()
+                Button("Don't Load", role: .cancel) { model.foundSubscriptions = [] }.keyboardShortcut(.cancelAction)
+                Button("Load") { let chosen = chosen; Task { await model.loadFound(chosen) } }.keyboardShortcut(.defaultAction).disabled(chosen.isEmpty)
+            }
+        }
+        .padding(22).frame(width: 520)
+    }
+}
+
 struct AddServers: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -238,11 +264,15 @@ struct RoutePage: View {
                 VStack(spacing: 0) {
                     Stop(icon: "desktopcomputer", title: "This Mac", detail: "", state: .waiting, isFirst: true)
                     if let name = model.activeVPNName { Stop(icon: "shield.lefthalf.filled", title: name, detail: "On right now, so it comes first", state: .passed) }
-                    ForEach(Array(model.hops.enumerated()), id: \.element.id) { index, server in
+                    ForEach(Array(model.preferences.hops.enumerated()), id: \.element) { index, id in
                         HStack {
-                            Stop(icon: "\(index + 1).circle", title: server.name, detail: "\(server.protocolName) from \(server.source)", state: .waiting, time: model.results[server.id]?.throughServer)
+                            if let server = model.servers.first(where: { $0.id == id }) {
+                                Stop(icon: "\(index + 1).circle", title: server.name, detail: "\(server.protocolName) from \(server.source)", state: .waiting, time: model.results[id]?.throughServer)
+                            } else {
+                                Stop(icon: "\(index + 1).circle", title: "Missing server", detail: "It was deleted. Remove this stop and add another one.", state: .failed)
+                            }
                             Button("Move Up", systemImage: "chevron.up") { model.preferences.hops.swapAt(index, index - 1) }.disabled(index == 0)
-                            Button("Move Down", systemImage: "chevron.down") { model.preferences.hops.swapAt(index, index + 1) }.disabled(index == model.hops.count - 1)
+                            Button("Move Down", systemImage: "chevron.down") { model.preferences.hops.swapAt(index, index + 1) }.disabled(index == model.preferences.hops.count - 1)
                             Button("Remove", systemImage: "minus.circle") { model.preferences.hops.remove(at: index) }
                         }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -258,9 +288,12 @@ struct RoutePage: View {
                         }
                     }
                     .fixedSize().disabled(model.servers.count <= model.hops.count)
-                    if !model.hops.isEmpty { Button("Clear") { model.preferences.hops = [] } }
+                    if !model.preferences.hops.isEmpty { Button("Clear") { model.preferences.hops = [] } }
                     Spacer()
                     Text(summary).foregroundStyle(.secondary)
+                }
+                if model.preferences.hops.count > 1 {
+                    Note("While this route is set, scans skip every stop after the first, so those servers never see your address.")
                 }
                 if model.preferences.hops.count > 1, model.preferences.coverage != .wholeMac {
                     Label("Only apps that follow the proxy setting take this route. Choose Whole Mac in Settings to cover every app.", systemImage: "exclamationmark.triangle")
@@ -280,7 +313,7 @@ struct RoutePage: View {
     }
 
     private var summary: String {
-        switch model.hops.count {
+        switch model.preferences.hops.count {
         case 0: "Multi-hop is off"
         case 1: "Add one more to turn it on"
         default: "Multi-hop is on. More stops hide more, and are slower."
@@ -366,7 +399,7 @@ struct AppsPage: View {
                     }
                     .padding(.vertical, 5)
                 }
-                Note("Waypoint knows \(model.catalog.apps.count) VPN apps and \(model.catalog.protocols.count) protocols, and finds others by how they're built. It reads an app's servers only when you press Copy Servers, and nothing leaves this Mac.")
+                Note("Waypoint knows \(model.catalog.apps.count) VPN apps and \(model.catalog.protocols.count) protocols, and finds others by how they're built. It reads an app's servers only when you press Copy Servers, and sends them nowhere.")
             } header: {
                 Text("On this Mac")
             }

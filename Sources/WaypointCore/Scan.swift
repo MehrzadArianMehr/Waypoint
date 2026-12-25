@@ -104,6 +104,10 @@ public enum Scanner {
         guard let tryRequest, ping.isReachable || server.usesUDP else {
             return ScanResult(serverID: server.id, date: .now, ping: ping, throughServer: nil, wasTried: false)
         }
-        return ScanResult(serverID: server.id, date: .now, ping: ping, throughServer: await tryRequest(server), wasTried: true)
+        // On a lossy network one request can vanish on its way through a good
+        // server, so only a second failure counts.
+        var time = await tryRequest(server)
+        if time == nil, !Task.isCancelled { time = await tryRequest(server) }
+        return ScanResult(serverID: server.id, date: .now, ping: ping, throughServer: time, wasTried: true)
     }
 }

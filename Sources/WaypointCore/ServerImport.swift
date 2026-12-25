@@ -131,30 +131,29 @@ public enum ServerImport {
         return try ShareLink.parse("\(scheme)://\(user.isEmpty ? "" : escape(user) + "@")\(address):\(port)?\(items)#\(escape(name))")
     }
 
-    /// Fields a sing-box entry may keep. Everything else is dropped: a config
-    /// from the internet must not name files on this Mac, bind interfaces or
-    /// route through other entries.
-    private static let allowed: Set = [
-        "type", "server", "server_port", "server_ports", "uuid", "password", "username", "method", "flow", "security", "alter_id", "version",
-        "packet_encoding", "transport", "tls", "obfs", "up_mbps", "down_mbps", "congestion_control", "udp_relay_mode", "plugin", "plugin_opts",
-        "multiplex", "address", "private_key", "peers", "mtu", "path", "headers",
-    ]
-    private static let allowedTLS: Set = ["enabled", "server_name", "insecure", "alpn", "utls", "reality", "disable_sni", "min_version", "max_version", "certificate_public_key_sha256"]
-
     static func singBox(_ entry: JSON) -> Result? {
-        let kinds = ["vless", "vmess", "trojan", "shadowsocks", "hysteria2", "tuic", "anytls", "socks", "http", "wireguard"]
-        guard let type = entry["type"]?.stringValue, kinds.contains(type) else { return nil }
-        var fields = entry.fields.filter { allowed.contains($0.key) }
-        if let tls = fields["tls"] { fields["tls"] = .object(tls.fields.filter { allowedTLS.contains($0.key) }) }
-        let peer = fields["peers"]?.items.first
-        guard let host = (fields["server"] ?? peer?["address"])?.stringValue, ShareLink.isUsableHost(host),
-              let port = (fields["server_port"] ?? peer?["port"])?.intValue ?? fields["server_ports"]?.items.first?.stringValue.flatMap({ Int($0.prefix { $0.isNumber }) }),
-              (1...65535).contains(port) else { return nil }
-        var result = Result()
-        if let plugin = fields["plugin"]?.stringValue, !["", "obfs-local", "v2ray-plugin"].contains(plugin) {
-            result.skipped.append(LinkError.unsupported("The \(plugin) plugin").localizedDescription)
+        guard let type = entry["type"]?.stringValue, SafeSettings.types.contains(type) else { return nil }
+        var entry = entry
+        // Before endpoints existed, WireGuard was written like other servers.
+        if type == "wireguard", let host = entry["server"], let port = entry["server_port"] {
+            var peer: JSON = ["address": host, "port": port, "allowed_ips": ["0.0.0.0/0", "::/0"]]
+            for (old, new) in [("peer_public_key", "public_key"), ("pre_shared_key", "pre_shared_key"), ("reserved", "reserved")] { peer[new] = entry[old] }
+            var current: JSON = ["type": "wireguard", "peers": .array([peer])]
+            for (old, new) in [("local_address", "address"), ("private_key", "private_key"), ("mtu", "mtu")] { current[new] = entry[old] }
+            current["tag"] = entry["tag"]
+            entry = current
+        }
+        guard let fields = SafeSettings.clean(entry)?.fields else {
+            var result = Result()
+            result.skipped.append(LinkError.unsupported("The \(entry["plugin"]?.stringValue ?? type) plugin").localizedDescription)
             return result
         }
+        let peer = fields["peers"]?.items.first ?? fields["servers"]?.items.first
+        guard let host = (fields["server"] ?? peer?["address"] ?? peer?["server"])?.stringValue, ShareLink.isUsableHost(host),
+              let port = (fields["server_port"] ?? peer?["port"] ?? peer?["server_port"])?.intValue
+                  ?? fields["server_ports"]?.items.first?.stringValue.flatMap({ Int($0.prefix { $0.isNumber }) }),
+              (1...65535).contains(port) else { return nil }
+        var result = Result()
         result.add(Server(name: entry["tag"]?.stringValue ?? "", type: type, host: host, port: port, settings: .object(fields)))
         return result
     }
@@ -206,10 +205,13 @@ public struct Subscription: Codable, Identifiable, Equatable, Sendable {
 
     /// Loads the list, through the running VPN's local port when there is one,
     /// because providers are often filtered themselves.
-    public func load(throughPort port: Int? = nil) async throws -> (Subscription, ServerImport.Result) {
+    ///
+    /// Without `allowDirect` it never falls back to a direct request, which
+    /// would show the provider the address a multi-hop route hides.
+    public func load(throughPort port: Int? = nil, allowDirect: Bool = true) async throws -> (Subscription, ServerImport.Result) {
         guard let address = URL(string: url) else { throw Failure.empty }
         var failure: any Error = Failure.empty
-        for proxy in port == nil ? [nil] : [port, nil] {
+        for proxy in port == nil ? [nil] : allowDirect ? [port, nil] : [port] {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.timeoutIntervalForResource = 40
             if let proxy {
