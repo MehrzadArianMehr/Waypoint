@@ -45,14 +45,15 @@ final class Delegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(for: .seconds(9))
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 NSApp.appearance = NSAppearance(named: appearance)
-                for page in Page.allCases {
+                for (name, page) in Page.allCases.map({ ($0.rawValue, $0) }) + [("on", Page.connect)] {
+                    if name == "on" { model?.pretendConnected() }
                     NotificationCenter.default.post(name: .showPage, object: page)
                     try? await Task.sleep(for: .milliseconds(900))
                     guard let window = NSApp.windows.first(where: { $0.styleMask.contains(.resizable) && $0.frame.width > 600 }), let view = window.contentView?.superview,
                           let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
                     view.cacheDisplay(in: view.bounds, to: bitmap)
-                    let name = "\(page.rawValue)-\(appearance == .aqua ? "light" : "dark").png"
-                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: name))
+                    let file = "\(name)-\(appearance == .aqua ? "light" : "dark").png"
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appending(path: file))
                 }
             }
             NSApp.terminate(nil)
@@ -90,6 +91,19 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
+extension Page {
+    var color: Color {
+        switch self {
+        case .connect: Color(red: 0.20, green: 0.72, blue: 0.33)
+        case .servers: Color(red: 0.36, green: 0.36, blue: 0.95)
+        case .route: Color(red: 0.93, green: 0.45, blue: 0.14)
+        case .sites: Color(red: 0.08, green: 0.63, blue: 0.86)
+        case .apps: Color(red: 0.86, green: 0.24, blue: 0.40)
+        case .settings: Color(white: 0.45)
+        }
+    }
+}
+
 struct MainWindow: View {
     @Environment(AppModel.self) private var model
     @State private var page: Page = .connect
@@ -98,8 +112,22 @@ struct MainWindow: View {
         @Bindable var model = model
         NavigationSplitView {
             List(Page.allCases, selection: Binding(get: { page }, set: { page = $0 ?? page })) { page in
-                Label(page.title, systemImage: page.icon).badge(badge(page)).tag(page)
+                let isSelected = page == self.page
+                HStack(spacing: 10) {
+                    Image(systemName: page.icon).font(.system(size: 13, weight: .semibold)).frame(width: 26, height: 26)
+                        .background(page.color, in: .rect(cornerRadius: 7, style: .continuous)).accessibilityHidden(true)
+                    Text(page.title).fontWeight(isSelected ? .semibold : .regular)
+                    Spacer(minLength: 0)
+                    if badge(page) > 0 { Text("\(badge(page))").font(.callout.monospacedDigit()).opacity(0.75) }
+                }
+                .foregroundStyle(.white).padding(6)
+                .background { if isSelected { RoundedRectangle(cornerRadius: Measure.row, style: .continuous).fill(.white.opacity(0.22)) } }
+                .background(OwnSelection())
+                .listRowInsets(EdgeInsets(top: 0, leading: -6, bottom: 0, trailing: -6)).tag(page)
             }
+            .scrollContentBackground(.hidden)
+            .background(Look.wall.ignoresSafeArea())
+            .environment(\.colorScheme, .dark)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
         } detail: {
             Group {
@@ -112,6 +140,7 @@ struct MainWindow: View {
                 case .settings: SettingsPage()
                 }
             }
+            .pane(Look.paper)
             .navigationTitle(page.title)
             .safeAreaInset(edge: .bottom) {
                 if model.needsReconnect {
@@ -120,10 +149,12 @@ struct MainWindow: View {
                         Spacer()
                         Button("Reconnect Now") { model.reconnect() }
                     }
-                    .padding(12).background(.bar)
+                    .padding(Measure.gap).floating(RoundedRectangle(cornerRadius: Measure.card, style: .continuous), Look.card).padding(Measure.tight)
                 }
             }
         }
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .tint(Look.accent)
         .alert(model.notice?.title ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {
             Button("OK") {}
         } message: { Text(model.notice?.text ?? "") }

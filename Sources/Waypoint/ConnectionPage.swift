@@ -7,68 +7,98 @@ struct ConnectionPage: View {
     @Environment(AppModel.self) private var model
     @Binding var page: Page
 
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                header
-                road
-                if model.phase == .on { LiveTraffic() } else { scanCard }
+            VStack(spacing: 0) {
+                device.padding(.horizontal, Measure.margin).padding(.top, 116).padding(.bottom, Measure.group)
+                    .frame(maxWidth: .infinity)
+                    .background(alignment: .top) { board }
+                VStack(alignment: .leading, spacing: Measure.group) {
+                    HStack {
+                        Text("The road to the web").font(.heading).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button("Check Again", systemImage: "arrow.clockwise") { Task { await model.checkConnection() } }
+                            .buttonStyle(PillButton()).disabled(model.isChecking).help("Check the modem and the internet again")
+                    }
+                    .padding(.bottom, -Measure.tight)
+                    road
+                    if model.phase == .on { LiveTraffic() } else { scanCard }
+                }
+                .padding(.horizontal, Measure.margin).padding(.bottom, Measure.margin).frame(maxWidth: 760)
             }
-            .padding(28).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity)
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 18) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(model.statusTitle).font(.largeTitle.weight(.semibold))
-                if let since = model.connectedSince {
-                    HStack(spacing: 6) {
-                        Text(since, style: .timer).monospacedDigit()
-                        TrafficRates()
+    /// The chessboard behind the device, fading into the page.
+    private var board: some View {
+        Color.clear.frame(height: 296)
+            .overlay { Image(nsImage: Look.art(scheme == .dark ? "board-dark.jpg" : "board-light.jpg")).resizable().scaledToFill() }
+            .clipped()
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .accessibilityHidden(true)
+    }
+
+    /// The case with its screen and power switch. The screen's corners share
+    /// their center with the case's.
+    private var device: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: Measure.gap) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.statusTitle).font(.display).foregroundStyle(model.phase == .on ? (model.isResponding ? Look.light : .orange) : .white)
+                        Text(model.statusDetail).font(.callout).foregroundStyle(.white.opacity(0.75)).lineLimit(2)
                     }
-                    .foregroundStyle(.secondary)
-                } else {
-                    Text(model.statusDetail).foregroundStyle(.secondary)
+                    Spacer()
+                    if model.servers.isEmpty { Button("Add Servers") { page = .servers }.buttonStyle(PillButton(isMain: true)) }
+                    if let since = model.connectedSince { Text(since, style: .timer).font(.system(size: 20, weight: .medium).monospacedDigit()).foregroundStyle(Look.light).multilineTextAlignment(.trailing) }
                 }
+                Spacer(minLength: 0)
+                if model.phase == .on { TrafficRates().font(.callout) }
+                Scale(name: measured.name, value: measured.value)
             }
-            Spacer()
-            if model.servers.isEmpty {
-                Button("Add Servers") { page = .servers }.controlSize(.extraLarge).buttonStyle(.borderedProminent)
-            } else {
-                Button { model.toggle() } label: {
-                    Text(model.phase == .off ? "Connect" : model.phase == .connecting ? "Cancel" : "Disconnect").frame(minWidth: 110)
-                }
-                .controlSize(.extraLarge).buttonStyle(.borderedProminent)
-                .tint(model.phase == .off ? Color.accentColor : Color.secondary)
-                .disabled(model.phase == .stopping)
+            .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(Look.screen, in: .rect(cornerRadius: Measure.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Measure.card, style: .continuous).strokeBorder(LinearGradient(colors: [.black.opacity(0.7), .white.opacity(0.4)], startPoint: .top, endPoint: .bottom)))
+            .environment(\.colorScheme, .dark)
+            VStack(spacing: 6) {
+                Text("POWER").font(.system(size: 12, weight: .semibold).width(.expanded)).foregroundStyle(Look.ink)
+                Lever(phase: model.phase) { model.toggle() }.disabled(model.servers.isEmpty && model.phase == .off)
             }
+            .frame(width: 112)
         }
+        .padding(Measure.tight).frame(height: 204).frame(maxWidth: 720)
+        .floating(RoundedRectangle(cornerRadius: Measure.window, style: .continuous), Look.shell)
+    }
+
+    /// The server's time when there is one, or else Google's without a VPN.
+    private var measured: (name: String, value: Double?) {
+        if model.phase != .off, let server = model.routeServers.last { return (server.name, model.results[server.id]?.throughServer) }
+        return ("Internet, without a VPN", model.check?.google?.median)
     }
 
     // MARK: - The road
 
+    /// How many stops come before the internet.
+    private var outer: Int { model.activeVPNName == nil ? 2 : 3 }
+
     private var road: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Stop(icon: "desktopcomputer", title: "This Mac", detail: model.check?.route.map { "Network card \($0.interface)" } ?? "", state: .passed, isFirst: true)
-            Stop(icon: "wifi.router", title: "Modem", detail: modemDetail, state: modemState, value: model.check?.modem)
+            Stop(piece: .pawn, title: "This Mac", detail: model.check?.route.map { "Network card \($0.interface)" } ?? "", state: .passed, isFirst: true)
+            Stop(piece: .rook, title: "Modem", detail: modemDetail, state: modemState, value: model.check?.modem, isDark: true)
             if let name = model.activeVPNName {
-                Stop(icon: "shield.lefthalf.filled", title: name, detail: "Already on. Waypoint travels through it.", state: .passed)
+                Stop(piece: .queen, title: name, detail: "Already on. Waypoint travels through it.", state: .passed, isDark: false)
             }
-            Stop(icon: "globe", title: "Internet", detail: googleDetail, state: googleState, value: model.check?.google)
+            Stop(piece: .rook, title: "Internet", detail: googleDetail, state: googleState, value: model.check?.google, isDark: outer % 2 == 1)
             ForEach(Array(model.routeServers.enumerated()), id: \.element.id) { index, server in
-                Stop(icon: "server.rack", title: server.name, detail: "\(server.protocolName) from \(server.source)", state: serverState,
-                     value: nil, time: model.results[server.id]?.throughServer)
+                Stop(piece: .bishop, title: server.name, detail: "\(server.protocolName) from \(server.source)", state: serverState,
+                     value: nil, time: model.results[server.id]?.throughServer, isDark: (outer + 1 + index) % 2 == 1)
             }
-            Stop(icon: "safari", title: "Websites", detail: destinationDetail, state: model.phase == .on ? (model.isResponding ? .passed : .failed) : .waiting, isLast: true)
+            Stop(piece: .king, title: "Websites", detail: destinationDetail, state: model.phase == .on ? (model.isResponding ? .passed : .failed) : .waiting, isLast: true, isDark: (outer + 1 + model.routeServers.count) % 2 == 1)
         }
-        .padding(20)
-        .background(.background.secondary, in: .rect(cornerRadius: 16))
-        .overlay(alignment: .topTrailing) {
-            Button("Check Again", systemImage: "arrow.clockwise") { Task { await model.checkConnection() } }
-                .labelStyle(.iconOnly).buttonStyle(.borderless).padding(16)
-                .disabled(model.isChecking).help("Check the modem and the internet again")
-        }
+        .padding(Measure.tight).card()
     }
 
     private var modemState: Stop.State {
@@ -124,7 +154,7 @@ struct ConnectionPage: View {
         VStack(alignment: .leading, spacing: 14) {
             if let mode = model.scanMode {
                 HStack {
-                    Text(mode == .quick ? "Checking the best servers again" : "Checking every server").font(.headline)
+                    Text(mode == .quick ? "Checking the best servers again" : "Checking every server").font(.heading)
                     Spacer()
                     Text("\(model.scanDone) of \(model.scanTotal)").monospacedDigit().foregroundStyle(.secondary)
                     Button("Stop") { model.cancelScan() }
@@ -132,7 +162,7 @@ struct ConnectionPage: View {
                 ProgressView(value: Double(model.scanDone), total: Double(max(model.scanTotal, 1)))
             } else {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Find the best server").font(.headline)
+                    Text("Find the best server").font(.heading)
                     Spacer()
                     if let date = model.lastScan { Text("Last scan \(date.formatted(.relative(presentation: .named)))").foregroundStyle(.secondary).font(.callout) }
                 }
@@ -152,7 +182,7 @@ struct ConnectionPage: View {
                 }
             }
         }
-        .padding(20).background(.background.secondary, in: .rect(cornerRadius: 16))
+        .padding(16).card()
     }
 }
 
@@ -163,41 +193,42 @@ struct ScanButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.title2).frame(width: 30)
+                Image(systemName: icon).font(.title2).foregroundStyle(Look.accent).frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.medium))
                     Text(detail).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 8).frame(maxWidth: .infinity)
+            .padding(Measure.gap).frame(maxWidth: .infinity)
+            .background(Look.accent.opacity(0.10), in: .rect(cornerRadius: Measure.inside(Measure.card, by: 4), style: .continuous)).contentShape(.rect)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
     }
 }
 
 /// One stop on the road, joined to the stops above and below it.
 struct Stop: View {
     enum State { case waiting, checking, passed, failed }
-    let icon: String, title: String, detail: String
+    let piece: Piece.Kind, title: String, detail: String
     let state: State
     var value: Ping?
     var time: Double?
     var isFirst = false
     var isLast = false
+    /// Every other stop, so that the squares alternate.
+    var isDark = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
-            ZStack {
-                VStack(spacing: 0) {
-                    Rectangle().fill(isFirst ? .clear : lineColor)
-                    Rectangle().fill(isLast ? .clear : lineColor)
-                }
-                .frame(width: 2)
-                Image(systemName: icon).font(.system(size: 15, weight: .medium)).foregroundStyle(state == .waiting ? Color.secondary : Color.primary)
-                    .frame(width: 36, height: 36).background(.background, in: .circle).overlay(Circle().strokeBorder(ringColor, lineWidth: 2))
+            // Two squares of the board, and the piece on one of them.
+            HStack(spacing: 0) {
+                Rectangle().fill(Look.squares[isDark ? 0 : 1])
+                Rectangle().fill(Look.squares[isDark ? 1 : 0])
             }
-            .frame(width: 36)
+            .frame(width: 116)
+            .overlay { Piece(kind: piece, tone: tone).frame(height: 66).offset(x: isDark ? 29 : -29, y: -5).opacity(state == .checking ? 0.6 : 1) }
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: isFirst ? 6 : 0, bottomLeadingRadius: isLast ? 6 : 0, bottomTrailingRadius: isLast ? 6 : 0, topTrailingRadius: isFirst ? 6 : 0, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.weight(.medium)).lineLimit(1)
                 if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
@@ -211,20 +242,12 @@ struct Stop: View {
             }
             mark.frame(width: 20)
         }
-        .frame(height: 58)
+        .frame(height: 58).padding(.trailing, Measure.gap)
         .accessibilityElement(children: .combine)
         .accessibilityValue(state == .passed ? "Working" : state == .failed ? "Not working" : state == .checking ? "Checking" : "")
     }
 
-    private var lineColor: Color { .secondary.opacity(0.25) }
-    private var ringColor: Color {
-        switch state {
-        case .passed: .green
-        case .failed: .red
-        case .checking: .accentColor
-        case .waiting: .secondary.opacity(0.35)
-        }
-    }
+    private var tone: Piece.Tone { state == .failed ? .red : state == .waiting ? .white : .blue }
 
     @ViewBuilder private var mark: some View {
         switch state {
@@ -261,7 +284,7 @@ struct LiveTraffic: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Open right now").font(.headline)
+            Text("Open right now").font(.heading)
             if rows.isEmpty { Text("Nothing is using the internet at the moment.").foregroundStyle(.secondary) }
             ForEach(rows.prefix(12)) { row in
                 HStack {
@@ -281,6 +304,6 @@ struct LiveTraffic: View {
                 .frame(minHeight: 34)
             }
         }
-        .padding(20).background(.background.secondary, in: .rect(cornerRadius: 16))
+        .padding(16).card()
     }
 }

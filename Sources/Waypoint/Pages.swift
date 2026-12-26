@@ -44,6 +44,12 @@ struct Note: View {
     }
 }
 
+struct ListTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.heading).padding(.top, Measure.tight).padding(.leading, Measure.gap).listRowSeparator(.hidden).selectionDisabled().accessibilityAddTraits(.isHeader) }
+}
+
 struct ServerRow: View {
     let server: Server
     let result: ScanResult?
@@ -111,13 +117,18 @@ struct ServersPage: View {
             } else {
                 List(selection: $selection) {
                     if !model.subscriptions.isEmpty {
-                        Section("Subscriptions") {
-                            ForEach(model.subscriptions) { SubscriptionRow(subscription: $0) }
+                        Section {
+                            ListTitle("Subscriptions")
+                            ForEach(model.subscriptions) { SubscriptionRow(subscription: $0).padding(.horizontal, Measure.gap).padding(.vertical, 4).card().listRowSeparator(.hidden) }
                         }
                     }
-                    Section("Best first") {
+                    Section {
+                        ListTitle("Best first")
                         ForEach(shown) { server in
-                            ServerRow(server: server, result: model.results[server.id], isChosen: model.preferences.selected == server.id).tag(server.id)
+                            ServerRow(server: server, result: model.results[server.id], isChosen: model.preferences.selected == server.id)
+                                .padding(.horizontal, Measure.gap).padding(.vertical, 6).card()
+                                .overlay { if selection.contains(server.id) { RoundedRectangle(cornerRadius: Measure.card, style: .continuous).strokeBorder(Look.accent, lineWidth: 2) } }
+                                .background(OwnSelection()).listRowSeparator(.hidden).tag(server.id)
                         }
                     }
                 }
@@ -129,6 +140,7 @@ struct ServersPage: View {
                     }
                     if !ids.isEmpty { Button("Delete", role: .destructive) { model.remove(ids); selection = [] } }
                 } primaryAction: { ids in if let id = ids.first { model.choose(id) } }
+                .scrollContentBackground(.hidden)
                 .searchable(text: $search, prompt: "Name, country or protocol")
             }
         }
@@ -185,7 +197,7 @@ struct FoundSubscriptions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Load these subscriptions?").font(.title2.weight(.semibold))
+            Text("Load these subscriptions?").font(.display)
             Note("Waypoint found these addresses in your other apps. Loading one contacts its provider. Choose only the ones you know.")
             List(model.foundSubscriptions) { found in
                 Toggle(isOn: Binding(get: { chosen.contains(found.url) }, set: { if $0 { chosen.insert(found.url) } else { chosen.remove(found.url) } })) {
@@ -217,7 +229,7 @@ struct AddServers: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Add servers").font(.title2.weight(.semibold))
+            Text("Add servers").font(.display)
             Text("Paste server links, a subscription address, or the contents of a WireGuard or OpenVPN file.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $text).font(.body.monospaced()).frame(height: 150).padding(6)
                 .background(.background, in: .rect(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
@@ -255,6 +267,8 @@ struct AddServers: View {
 
 struct RoutePage: View {
     @Environment(AppModel.self) private var model
+    /// How many stops come before the first server.
+    private var outer: Int { model.activeVPNName == nil ? 1 : 2 }
 
     var body: some View {
         ScrollView {
@@ -262,14 +276,14 @@ struct RoutePage: View {
                 Text("Your traffic visits these servers in order. The first one knows your address but not where you go. The last one knows where you go but not your address.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 0) {
-                    Stop(icon: "desktopcomputer", title: "This Mac", detail: "", state: .waiting, isFirst: true)
-                    if let name = model.activeVPNName { Stop(icon: "shield.lefthalf.filled", title: name, detail: "On right now, so it comes first", state: .passed) }
+                    Stop(piece: .pawn, title: "This Mac", detail: "", state: .waiting, isFirst: true)
+                    if let name = model.activeVPNName { Stop(piece: .queen, title: name, detail: "On right now, so it comes first", state: .passed, isDark: true) }
                     ForEach(Array(model.preferences.hops.enumerated()), id: \.element) { index, id in
                         HStack {
                             if let server = model.servers.first(where: { $0.id == id }) {
-                                Stop(icon: "\(index + 1).circle", title: server.name, detail: "\(server.protocolName) from \(server.source)", state: .waiting, time: model.results[id]?.throughServer)
+                                Stop(piece: .bishop, title: "\(index + 1). \(server.name)", detail: "\(server.protocolName) from \(server.source)", state: .waiting, time: model.results[id]?.throughServer, isDark: (outer + index) % 2 == 1)
                             } else {
-                                Stop(icon: "\(index + 1).circle", title: "Missing server", detail: "It was deleted. Remove this stop and add another one.", state: .failed)
+                                Stop(piece: .bishop, title: "Missing server", detail: "It was deleted. Remove this stop and add another one.", state: .failed, isDark: (outer + index) % 2 == 1)
                             }
                             Button("Move Up", systemImage: "chevron.up") { model.preferences.hops.swapAt(index, index - 1) }.disabled(index == 0)
                             Button("Move Down", systemImage: "chevron.down") { model.preferences.hops.swapAt(index, index + 1) }.disabled(index == model.preferences.hops.count - 1)
@@ -277,9 +291,9 @@ struct RoutePage: View {
                         }
                         .labelStyle(.iconOnly).buttonStyle(.borderless)
                     }
-                    Stop(icon: "safari", title: "Websites", detail: model.hops.isEmpty ? "" : "They see the address of \(model.hops.last!.name)", state: .waiting, isLast: true)
+                    Stop(piece: .king, title: "Websites", detail: model.hops.isEmpty ? "" : "They see the address of \(model.hops.last!.name)", state: .waiting, isLast: true, isDark: (outer + model.preferences.hops.count) % 2 == 1)
                 }
-                .padding(20).background(.background.secondary, in: .rect(cornerRadius: 16))
+                .padding(Measure.tight).card()
 
                 HStack {
                     Menu("Add a Stop") {
@@ -299,16 +313,16 @@ struct RoutePage: View {
                     Label("Only apps that follow the proxy setting take this route. Choose Whole Mac in Settings to cover every app.", systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange).font(.callout)
                 }
-                GroupBox {
+                Group {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Using ExpressVPN as a stop").font(.headline)
+                        Text("Using ExpressVPN as a stop").font(.heading)
                         Text("If ExpressVPN is on when you connect, it becomes the first stop by itself. To make it the last stop, download one of its manual OpenVPN files from your ExpressVPN account and add that file under Servers.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading).card()
                 }
             }
-            .padding(28).frame(maxWidth: 760).frame(maxWidth: .infinity)
+            .padding(Measure.margin).frame(maxWidth: 760).frame(maxWidth: .infinity)
         }
     }
 
@@ -363,7 +377,7 @@ struct SitesPage: View {
                 Note("For sites that turn Iranian visitors away without being filtered. The address can be an IP or start with https://. The standard one is Shecan.")
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.grouped).scrollContentBackground(.hidden)
     }
 
     private func add() { if model.setRule(site, action) { site = "" } }
@@ -378,7 +392,7 @@ struct AppsPage: View {
     private var express: InstalledVPN? { model.apps.first { $0.bundleID == "com.express.vpn" } }
 
     var body: some View {
-        List {
+        Form {
             Section {
                 if model.apps.isEmpty { Text(model.isLookingForApps ? "Looking through your apps…" : "No VPN apps on this Mac.").foregroundStyle(.secondary) }
                 ForEach(model.apps) { app in
@@ -419,6 +433,7 @@ struct AppsPage: View {
                 }
             }
         }
+        .formStyle(.grouped).scrollContentBackground(.hidden)
         .toolbar { Button("Look Again", systemImage: "arrow.clockwise") { Task { await model.findApps() } }.disabled(model.isLookingForApps) }
     }
 }
@@ -453,7 +468,7 @@ struct SettingsPage: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .formStyle(.grouped).scrollContentBackground(.hidden)
     }
 
     private var coverageNote: String {

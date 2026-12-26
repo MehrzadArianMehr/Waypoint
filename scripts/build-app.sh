@@ -30,6 +30,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 cp Resources/Info.plist "$app/Contents/"
+/bin/rm -rf "$app/Contents/Resources/Art"
+cp -R Resources/Art "$app/Contents/Resources/Art"
 cp Resources/vpn-catalog.json .engine/geosite-category-ir.srs .engine/geoip-ir.srs .engine/sing-box-license.txt "$app/Contents/Resources/"
 cp .engine/sing-box "$app/Contents/Resources/"
 codesign --force --sign - "$app/Contents/Resources/sing-box"

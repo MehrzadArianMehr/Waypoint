@@ -588,4 +588,16 @@ final class AppModel {
     /// Quitting ends the connection. The engine's watcher also notices when
     /// Waypoint disappears without a word.
     func quit() { if let session { engine?.requestStop(session) } }
+
+    #if DEBUG
+    /// For pictures of the connected window without touching the network.
+    func pretendConnected() {
+        connectedServers = Array(ranked.prefix(1))
+        connectedPreferences = preferences
+        connectedSince = .now.addingTimeInterval(-754)
+        downloadRate = 4_300_000
+        uploadRate = 310_000
+        phase = .on
+    }
+    #endif
 }

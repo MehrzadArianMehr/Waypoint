@@ -6,6 +6,8 @@ One place for every VPN on your Mac. Waypoint finds the VPN apps you have, measu
 
 For macOS 15 or later, on Intel and Apple Silicon.
 
+<img src="Resources/Screenshot.png" width="820" alt="Waypoint connected, with a power switch, a response-time scale and each step to the web on a chessboard">
+
 ## What it does
 
 - **Finds your VPN apps.** It knows 738 VPN and proxy apps by name, and recognizes others by how they are built.
