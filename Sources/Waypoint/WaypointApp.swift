@@ -11,7 +11,7 @@ struct WaypointApp: App {
             MainWindow()
                 .environment(model)
                 .frame(minWidth: 860, minHeight: 600)
-                .onAppear { delegate.model = model; model.start(); Updater.app.start { [model] in model.isInUse } }
+                .onAppear { delegate.model = model; model.start() }
         }
         .defaultSize(width: 980, height: 700)
         .commands {
@@ -29,7 +29,10 @@ struct WaypointApp: App {
         MenuBarExtra {
             MenuPanel().environment(model)
         } label: {
+            // Always there, unlike the window, which stays closed when the app
+            // opens in the background.
             MenuIcon().environment(model)
+                .onAppear { Updater.app.start { [model] in model.isInUse } }
         }
         .menuBarExtraStyle(.window)
     }
