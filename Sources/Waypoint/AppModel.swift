@@ -585,6 +585,22 @@ final class AppModel {
         notice = Notice(title: "That didn't work", text: error.localizedDescription)
     }
 
+    /// Whether a restart would interrupt something.
+    var isInUse: Bool { phase != .off || scanMode != nil }
+
+    private(set) var hasPermission = Helper.isInstalled
+
+    /// Connecting may have just asked for it.
+    func lookAtPermission() { hasPermission = Helper.isInstalled }
+
+    func removePermission() {
+        guard phase == .off else { return }
+        Task {
+            do { try await Helper.remove() } catch { report(error) }
+            lookAtPermission()
+        }
+    }
+
     /// Quitting ends the connection. The engine's watcher also notices when
     /// Waypoint disappears without a word.
     func quit() { if let session { engine?.requestStop(session) } }

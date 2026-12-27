@@ -247,6 +247,7 @@ func checkSecondTry() async {
         checkNetwork()
         await checkSecondTry()
         try checkRules()
+        try await UpdateCheck().run()
         let arguments = CommandLine.arguments
         if arguments.count >= 3, arguments[1] == "--live" {
             try await Live(engine: URL(fileURLWithPath: arguments[2]), lists: arguments.count > 3 ? URL(fileURLWithPath: arguments[3]) : nil).run()

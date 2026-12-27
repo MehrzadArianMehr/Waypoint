@@ -190,7 +190,11 @@ struct Live {
             if ProcessInfo.processInfo.environment["SHOW_LOG"] != nil { print(log.suffix(14).joined(separator: "\n")); print("client:", waypoint.log(of: session)) }
             await waypoint.stop(session)
         }
+        try await checkWatching(ws, engine: engine)
+        try await checkHelper(ws, engine: engine, in: folder)
+    }
 
+    private func checkWatching(_ ws: Server, engine: URL) async throws {
         // 5. If Waypoint disappears, so does its engine.
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/sleep")
@@ -201,7 +205,7 @@ struct Live {
         try Config.scan(servers: [ws], runtime: .init(apiPort: 21099, secret: "x", rulesFolder: orphan, hasIranLists: false)).encoded().write(to: orphan.appending(path: "c.json"))
         let watcher = Process()
         watcher.executableURL = URL(fileURLWithPath: "/bin/bash")
-        watcher.arguments = ["-c", Engine.supervisor, "waypoint", "\(helper.processIdentifier)", engine.path, orphan.appending(path: "c.json").path, orphan.path, orphan.appending(path: "stop").path, "x", "0", "", "", "", "", "", ""]
+        watcher.arguments = ["-c", Engine.supervisor, "waypoint", "\(helper.processIdentifier)", engine.path, orphan.appending(path: "c.json").path, orphan.path, orphan.appending(path: "stop").path, "x", "0"]
         try watcher.run()
         let api = EngineAPI(port: 21099, secret: "x")
         try await Task.sleep(for: .seconds(2))
@@ -209,6 +213,88 @@ struct Live {
         try await Task.sleep(for: .seconds(4))
         expect(await !api.isUp() && !watcher.isRunning, "the engine stops when its owner is gone")
         expect((try? Data(contentsOf: orphan.appending(path: "config.json")))?.isEmpty == true, "no passwords stay behind")
+    }
+
+    /// 6. The one-time permission, with everything except root itself: the
+    /// scripts are the real ones, pointed at folders of this test.
+    private func checkHelper(_ server: Server, engine: URL, in folder: URL) async throws {
+        let place = URL(fileURLWithPath: await Command.run("/bin/realpath", [folder.path]).output.trimmingCharacters(in: .newlines)).appending(path: "helper")
+        let home = place.appending(path: "home"), mine = home.appending(path: "Library/Application Support/Waypoint")
+        try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: place.appending(path: "rules.d"), withIntermediateDirectories: true)
+        let tools = place.appending(path: "tools/waypoint"), data = place.appending(path: "data")
+        func local(_ script: String) -> String {
+            script.replacingOccurrences(of: "-o root -g wheel ", with: "").replacingOccurrences(of: "/usr/sbin/chown", with: "true")
+                .replacingOccurrences(of: "%u \"$parent\")\" = 0", with: "%u \"$parent\")\" = \(getuid())").replacingOccurrences(of: "/etc/sudoers.d", with: "\(place.path)/rules.d")
+                .replacingOccurrences(of: Helper.folder, with: tools.path).replacingOccurrences(of: "'\(Helper.data)'", with: "'\(data.path)'")
+                .replacingOccurrences(of: "home=$(", with: "home='\(home.path)'; true $(")
+        }
+        func install(_ sum: String?) async -> Command.Result {
+            let known = await Command.run("/usr/bin/shasum", ["-a", "256", engine.path]).output.prefix(64)
+            return await Command.run("/bin/bash", ["-c", local(Helper.install), "waypoint", tools.path, "\(getuid())", "v1", local(Helper.run), engine.path, sum ?? String(known)], timeout: 60)
+        }
+        let refused = await install("0")
+        expect(refused.status != 0 && !FileManager.default.fileExists(atPath: tools.path), "a changed engine isn't installed")
+        let left = try FileManager.default.contentsOfDirectory(atPath: place.appending(path: "rules.d").path) + FileManager.default.contentsOfDirectory(atPath: place.appending(path: "tools").path)
+        expect(left.isEmpty, "a failed installation leaves nothing: \(left)")
+        let installed = await install(nil)
+        expect(installed.status == 0, "the helper installs \(installed.output)")
+        let rule = place.appending(path: "rules.d/waypoint-\(getuid())").path
+        expect((try? String(contentsOfFile: rule, encoding: .utf8)) == "#\(getuid()) ALL=(root) NOPASSWD: \(tools.path)/run\n", "one account may run one script")
+        expect(FileManager.default.isExecutableFile(atPath: tools.appending(path: "sing-box").path) && (try? String(contentsOf: tools.appending(path: "version"), encoding: .utf8)) == "v1\n", "engine and version are in place")
+
+        func start(_ config: JSON, id: String = UUID().uuidString, app: String = "\(ProcessInfo.processInfo.processIdentifier)") throws -> (Process, String) {
+            let file = place.appending(path: "in.json")
+            try config.encoded().write(to: file)
+            let process = Process()
+            process.executableURL = tools.appending(path: "run")
+            process.arguments = [app, id]
+            process.environment = ["SUDO_UID": "\(getuid())"]
+            process.standardInput = try FileHandle(forReadingFrom: file)
+            try process.run()
+            return (process, id)
+        }
+        func log() -> String { (try? String(contentsOf: data.appending(path: "engine.log"), encoding: .utf8)) ?? "" }
+        let rules = mine.appending(path: "rules")
+        try Config.writeRules([SiteRule(site: "example.org", action: .block)!], to: rules)
+        var preferences = Preferences()
+        preferences.coverage = .manual
+        preferences.port = 21092
+        let config = try Config.connection(servers: [server], preferences: preferences, runtime: .init(apiPort: 21098, secret: "x", rulesFolder: rules, hasIranLists: false))
+        let (process, id) = try start(config)
+        let api = EngineAPI(port: 21098, secret: "x")
+        for _ in 0..<40 { if await api.isUp() { break }; try await Task.sleep(for: .milliseconds(200)) }
+        expect(await api.isUp(), "the engine runs in its sandbox \(log())")
+        expect(await status("https://example.com/", port: 21092) == 200, "and carries traffic")
+        expect(await status("https://example.org/", port: 21092) == 0, "and reads the user's rules")
+        FileManager.default.createFile(atPath: mine.appending(path: "stop-\(id)").path, contents: Data())
+        for _ in 0..<40 where process.isRunning { try await Task.sleep(for: .milliseconds(200)) }
+        let isUp = await api.isUp()
+        expect(!process.isRunning && !isUp, "it stops when asked, without a password")
+        expect((try? String(contentsOf: data.appending(path: "status"), encoding: .utf8)) == "\(id) exit-0\n", "it reports how it ended")
+        expect((try? Data(contentsOf: data.appending(path: "config.json")))?.isEmpty == true, "it leaves no passwords")
+
+        // A program of the same account sends its own configuration.
+        let target = home.appending(path: "target.txt")
+        var hostile = config
+        hostile["log"] = ["level": "info", "output": .string(target.path)]
+        let (writer, _) = try start(hostile)
+        for _ in 0..<40 where writer.isRunning { try await Task.sleep(for: .milliseconds(200)) }
+        expect(!writer.isRunning && !FileManager.default.fileExists(atPath: target.path) && log().contains("not permitted"), "it can't be told to write elsewhere: \(log().suffix(200))")
+        let secret = home.appending(path: "secret.json")
+        try Data(#"{"version":3,"rules":[]}"#.utf8).write(to: secret)
+        hostile = config
+        hostile["route"]?["rule_set"] = .array((config["route"]?["rule_set"]?.items ?? []).map { var set = $0; set["path"] = .string(secret.path); return set })
+        let (reader, _) = try start(hostile)
+        for _ in 0..<40 where reader.isRunning { try await Task.sleep(for: .milliseconds(200)) }
+        expect(!reader.isRunning && log().contains("not permitted"), "it can't be told to read private files: \(log().suffix(200))")
+        for (id, app) in [("../../x", "1"), (UUID().uuidString, "1; id"), (UUID().uuidString, "-1")] {
+            let (process, _) = try start(config, id: id, app: app)
+            process.waitUntilExit()
+            expect(process.terminationStatus == 2, "it refuses \(id) \(app)")
+        }
+        let removed = await Command.run("/bin/bash", ["-c", local(Helper.uninstall), "waypoint", tools.path, data.path])
+        expect(removed.status == 0 && !FileManager.default.fileExists(atPath: tools.path) && !FileManager.default.fileExists(atPath: rule) && !FileManager.default.fileExists(atPath: data.path), "it can be removed completely")
     }
 
     actor Results {

@@ -36,6 +36,8 @@ cp Resources/vpn-catalog.json .engine/geosite-category-ir.srs .engine/geoip-ir.s
 cp .engine/sing-box "$app/Contents/Resources/"
 codesign --force --sign - "$app/Contents/Resources/sing-box"
 lipo -create "${bins[@]}" -output "$app/Contents/MacOS/$name"
+# The symbols name every folder of the Mac it was built on.
+strip -S -x "$app/Contents/MacOS/$name" 2>/dev/null
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 echo "$app ($(lipo -archs "$app/Contents/MacOS/$name"))"

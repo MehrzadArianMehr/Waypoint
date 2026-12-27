@@ -454,7 +454,16 @@ struct SettingsPage: View {
                 }
                 .pickerStyle(.radioGroup).labelsHidden()
                 Text(coverageNote).font(.callout).foregroundStyle(.secondary)
+                if model.hasPermission {
+                    LabeledContent {
+                        Button("Remove…") { model.removePermission() }.disabled(model.phase != .off)
+                    } label: {
+                        Text("Permission to route every app")
+                        Text("Set up. Connecting doesn't ask for your password.").foregroundStyle(.secondary)
+                    }
+                }
             }
+            Section("Updates") { UpdateRows() }
             Section("Advanced") {
                 TextField("Local port", value: $model.preferences.port, format: .number.grouping(.never))
                     .onChange(of: model.preferences.port) { if !(1024...65000).contains(model.preferences.port) { model.preferences.port = Preferences().port } }
@@ -469,11 +478,12 @@ struct SettingsPage: View {
             }
         }
         .formStyle(.grouped).scrollContentBackground(.hidden)
+        .onAppear { model.lookAtPermission() }
     }
 
     private var coverageNote: String {
         switch model.preferences.coverage {
-        case .wholeMac: "Every app is covered. The Mac asks for your password each time you connect."
+        case .wholeMac: "Every app is covered. The Mac asks for your password the first time you connect, and again only if an update changes the connection engine."
         case .systemProxy: "No password needed. Some apps, such as games and command-line tools, ignore the proxy and stay outside the VPN."
         case .manual: "Point an app's HTTP or SOCKS proxy at 127.0.0.1, port \(model.preferences.port.formatted(.number.grouping(.never)))."
         }

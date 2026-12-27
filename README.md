@@ -37,7 +37,7 @@ It connects with VLESS (also Reality and Vision), VMess, Trojan, Shadowsocks, Hy
 
 Choose this under **Settings**:
 
-- **Whole Mac** covers every app. macOS asks for your password each time you connect. Waypoint then checks that site names are looked up through the VPN, and tells you if they aren't.
+- **Whole Mac** covers every app. macOS asks for your password the first time you connect, and not again until an update changes the connection engine. Waypoint then checks that site names are looked up through the VPN, and tells you if they aren't.
 - **Browsers and apps that use the Mac's proxy** needs no password. Some apps ignore the proxy.
 - **Only apps I set up myself** opens a local proxy at `127.0.0.1:17890` and changes nothing else.
 
@@ -72,7 +72,7 @@ swift run waypoint-check --live .engine/sing-box .engine
 
 ## Your data
 
-Servers and their passwords are kept in `~/Library/Application Support/Waypoint/state.json`, which only your account can read. Waypoint has no analytics and no server of its own. The connection check contacts `google.com`, and a scan contacts your servers and `gstatic.com`. Waypoint loads a subscription it finds in another app only after you approve its address.
+Servers and their passwords are kept in `~/Library/Application Support/Waypoint/state.json`, which only your account can read. Waypoint has no analytics and no server of its own. It asks `api.github.com` for new versions unless you turn that off in Settings. The connection check contacts `google.com`, and a scan contacts your servers and `gstatic.com`. Waypoint loads a subscription it finds in another app only after you approve its address.
 
 ## Credits
 

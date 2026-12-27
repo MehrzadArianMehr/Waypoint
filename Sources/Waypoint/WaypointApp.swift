@@ -11,10 +11,13 @@ struct WaypointApp: App {
             MainWindow()
                 .environment(model)
                 .frame(minWidth: 860, minHeight: 600)
-                .onAppear { delegate.model = model; model.start() }
+                .onAppear { delegate.model = model; model.start(); Updater.app.start { [model] in model.isInUse } }
         }
         .defaultSize(width: 980, height: 700)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { Updater.app.check(); NotificationCenter.default.post(name: .showPage, object: Page.settings) }
+            }
             CommandGroup(after: .newItem) {
                 Button("Quick Scan") { model.scan(.quick) }.keyboardShortcut("r")
                 Button("Advanced Scan") { model.scan(.advanced) }.keyboardShortcut("r", modifiers: [.command, .shift])
@@ -35,7 +38,7 @@ struct WaypointApp: App {
 final class Delegate: NSObject, NSApplicationDelegate {
     @MainActor var model: AppModel?
 
-    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { model?.quit() } }
+    func applicationWillTerminate(_ notification: Notification) { MainActor.assumeIsolated { model?.quit(); Updater.app.quit() } }
 
     #if DEBUG
     /// `WAYPOINT_SNAPSHOT=folder` saves a picture of every page and quits.

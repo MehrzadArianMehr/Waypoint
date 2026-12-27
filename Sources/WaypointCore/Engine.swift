@@ -37,7 +37,9 @@ public final class Engine: Sendable {
     /// Holds the Iran lists that ship with the app.
     public let lists: URL?
 
-    static let protectedFolder = URL(fileURLWithPath: "/Library/Application Support/Waypoint")
+    static let protectedFolder = URL(fileURLWithPath: Helper.data)
+
+    private var helper: Helper { Helper(engine: binary, lists: lists) }
 
     public init(home: URL, binary: URL? = nil, lists: URL? = nil) throws {
         let bundled = Bundle.main.url(forResource: "sing-box", withExtension: nil)
@@ -166,30 +168,29 @@ public final class Engine: Sendable {
 
         if let message = try await problem(with: config, in: folder, privileged: isPrivileged) { throw EngineError.failed(message) }
 
-        let arguments = [
-            "\(ProcessInfo.processInfo.processIdentifier)", binary.path, configFile.path, folder.path, stopFile.path, id,
-            coverage == .systemProxy ? "\(port ?? 0)" : "0",
-            SHA256.hash(data: try Data(contentsOf: binary)).hex, SHA256.hash(data: data).hex, lists?.path ?? "",
-        ] + (try Config.iranRuleSets.map { name in
-            try lists.map { SHA256.hash(data: try Data(contentsOf: $0.appending(path: name + ".srs"))).hex } ?? ""
-        }) + ["\(getuid())"]
         let session = Session(api: api, outerTunnel: outerTunnel, checkName: runtime.checkName, id: id, folder: folder, stopFile: stopFile)
+        let process = Process(), app = "\(ProcessInfo.processInfo.processIdentifier)"
         if isPrivileged {
-            try await Self.runAsAdministrator(Self.supervisor, arguments)
+            try await helper.prepare()
+            try Task.checkCancellation()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
+            process.arguments = ["-n", Helper.script, app, id]
+            process.standardInput = try FileHandle(forReadingFrom: configFile)
         } else {
-            let process = Process()
             process.executableURL = URL(fileURLWithPath: Self.cleanShell[0])
-            process.arguments = Self.cleanShell.dropFirst() + [Self.supervisor, "waypoint"] + arguments
+            process.arguments = Self.cleanShell.dropFirst() + [Self.supervisor, "waypoint", app, binary.path, configFile.path, folder.path, stopFile.path, id,
+                                                               coverage == .systemProxy ? "\(port ?? 0)" : "0"]
             process.standardInput = FileHandle.nullDevice
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try process.run()
         }
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
 
         // The engine answers once its tunnel is up.
         for _ in 0..<150 {
             if await api.isUp() { return session }
             if case let .stopped(reason) = status(of: session) { throw EngineError.failed(reason) }
+            if !process.isRunning { throw EngineError.failed("The engine stopped before it was ready.") }
             if Task.isCancelled { break }
             try? await Task.sleep(for: .milliseconds(200))
         }
@@ -230,7 +231,6 @@ public final class Engine: Sendable {
         guard let text = try? String(contentsOf: session.folder.appending(path: "status"), encoding: .utf8) else { return .running }
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
         guard words.count >= 2, words[0] == session.id, words[1] != "running" else { return .running }
-        if words[1] == "changed" { return .stopped("The engine's files changed while starting, so Waypoint didn't run them.") }
         return .stopped(Self.reason(in: log(of: session)))
     }
 
@@ -258,57 +258,29 @@ public final class Engine: Sendable {
         FileManager.default.createFile(atPath: session.stopFile.path, contents: Data())
     }
 
-    /// Runs with administrator rights for the whole-Mac tunnel. The engine, its
-    /// config and the lists are copied to a folder only the system can write
-    /// to, compared there with the checksums Waypoint sent, and used from
-    /// there. So nothing can change them between the password and the start,
-    /// and a link in their place reveals nothing.
+    /// Runs the engine with the user's own rights.
+    static let supervisor = #"""
+    set -u
+    umask 077
+    app=$1 engine=("$2") folder=$4 stop=$5 id=$6 proxy=$7
+    echo "$id running" > "$folder/status"
+    /bin/cp "$3" "$folder/config.json" || { echo "$id failed" > "$folder/status"; exit 1; }
+    log="$folder/engine.log"
+    : > "$log"
+    tunnel=no
+
+    """# + watch
+
+    /// Runs `engine` until Waypoint asks to stop or is gone, then cleans up.
+    /// The end of both scripts: this one, and the one that `Helper` installs.
     ///
     /// sing-box's command-line engine doesn't set the Mac's DNS, so the script
     /// does while the tunnel is up. Without that, lookups go to the router.
-    static let supervisor = #"""
-    set -u
-    app=$1 engine=$2 config=$3 folder=$4 stop=$5 id=$6 proxy=$7 enginesum=$8 configsum=$9
-    lists=${10} sum1=${11} sum2=${12} user=${13}
-    say() { echo "$id $1" > "$folder/status"; }
-    sum() { /usr/bin/shasum -a 256 "$1" | /usr/bin/cut -d ' ' -f 1; }
-    # Emptied and not deleted: passwords must not stay behind.
-    clear() { : > "$folder/config.json"; }
-    list() {
-      /usr/bin/install -o root -g wheel -m 600 "$lists/$1.srs" "$folder/$1.srs"
-      [ "$(sum "$folder/$1.srs")" = "$2" ] && return 0
-      : > "$folder/$1.srs"
-      return 1
-    }
+    static let watch = #"""
     names() { printf "$1" | /usr/sbin/scutil > /dev/null; /usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder 2> /dev/null; }
-    tunnel=no
-    if [ "$(/usr/bin/id -u)" = 0 ]; then
-      tunnel=starting
-      umask 022
-      /usr/bin/install -d -o root -g wheel -m 755 "$folder" || exit 1
-      say running
-      umask 077
-      /usr/bin/install -o root -g wheel -m 700 "$engine" "$folder/sing-box" || { say failed; exit 1; }
-      /usr/bin/install -o root -g wheel -m 600 "$config" "$folder/config.json" || { say failed; exit 1; }
-      if [ "$(sum "$folder/sing-box")" != "$enginesum" ] || [ "$(sum "$folder/config.json")" != "$configsum" ]; then clear; say changed; exit 1; fi
-      if [ -n "$lists" ]; then
-        { list geosite-category-ir "$sum1" && list geoip-ir "$sum2"; } || { clear; say changed; exit 1; }
-      fi
-      engine="$folder/sing-box"
-      # Site names appear in the log, so only its own user may read it.
-      : > "$folder/engine.log"
-      /usr/sbin/chown "$user" "$folder/engine.log"
-      /bin/chmod 600 "$folder/engine.log"
-    else
-      umask 077
-      say running
-      /bin/cp "$config" "$folder/config.json" || { say failed; exit 1; }
-    fi
-    log="$folder/engine.log"
-    : > "$log"
     asked=no
     trap 'asked=yes' TERM INT HUP
-    "$engine" run --disable-color -D "$folder" -c "$folder/config.json" >> "$log" 2>&1 < /dev/null &
+    "${engine[@]}" run --disable-color -D "$folder" -c "$folder/config.json" >> "$log" 2>&1 < /dev/null &
     child=$!
     while kill -0 "$child" 2> /dev/null; do
       if [ "$asked" = yes ] || [ -e "$stop" ] || ! kill -0 "$app" 2> /dev/null; then
@@ -328,7 +300,8 @@ public final class Engine: Sendable {
     wait "$child"
     code=$?
     [ "$tunnel" = up ] && names 'remove State:/Network/Service/com.mehrzadarianmehr.waypoint/DNS\nquit\n'
-    clear
+    # Emptied and not deleted: passwords must not stay behind.
+    : > "$folder/config.json"
     # A killed engine can't undo its proxy setting, so do it here. Only
     # settings that point at Waypoint's own port are touched.
     if [ "$proxy" != 0 ]; then
@@ -340,26 +313,12 @@ public final class Engine: Sendable {
         done
       done
     fi
-    say "exit-$code"
+    echo "$id exit-$code" > "$folder/status"
     """#
 
     /// Starts the script without the user's environment, which could name a
     /// file that every new shell runs first.
     static let cleanShell = ["/usr/bin/env", "-i", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "/bin/bash", "--noprofile", "--norc", "-p", "-c"]
-
-    private static func quoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
-
-    private static func runAsAdministrator(_ script: String, _ arguments: [String]) async throws {
-        let command = "\(cleanShell.joined(separator: " ")) \(quoted(script)) waypoint \(arguments.map(quoted).joined(separator: " ")) > /dev/null 2>&1 < /dev/null &"
-        let result = await Command.run("/usr/bin/osascript", [
-            "-e", "on run arguments",
-            "-e", "do shell script (item 1 of arguments) with prompt \"Waypoint needs your password to route every app on this Mac through the VPN.\" with administrator privileges",
-            "-e", "end run", command,
-        ], timeout: 300, environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"])
-        guard result.status == 0 else {
-            throw result.output.contains("-128") || result.status == 15 ? EngineError.cancelled : EngineError.failed(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-    }
 
     // MARK: - Ports
 
