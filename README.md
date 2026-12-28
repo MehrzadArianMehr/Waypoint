@@ -30,7 +30,7 @@ One place for every VPN on your Mac. Waypoint finds the VPN apps you have, measu
 
 1. In the [latest release](https://github.com/MehrzadArianMehr/Waypoint/releases/latest), choose **ARM64** for Apple Silicon or **Intel** for an Intel Mac. **Universal** works on both. All three ZIPs include the connection engine.
 2. Download `SHA256SUMS-<version>` from the same release. In Terminal, type `shasum -a 256` followed by a space, drag the ZIP into the window and press Return. Check that the result matches the entry for your ZIP before opening it.
-3. Unzip the file and move Waypoint to **Applications**. The app isn't notarized. If macOS blocks it and you trust the download, choose **System Settings → Privacy & Security → Open Anyway** after the first launch attempt.
+3. Unzip the file and move Waypoint to **Applications**. The app isn't notarized. If macOS blocks it and you trust the download, choose **System Settings › Privacy & Security › Open Anyway** after the first launch attempt.
 
 ## Add servers
 
