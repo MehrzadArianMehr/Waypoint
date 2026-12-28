@@ -1,12 +1,19 @@
-# Waypoint
+<a href="https://github.com/MehrzadArianMehr/Waypoint/releases/latest"><img src="docs/readme/hero.png" width="100%" alt="Waypoint. One switch. The fastest road."></a>
 
-<img src="Resources/Waypoint.png" width="128" alt="An early Macintosh with a blue screen on a white tile">
+<p align="center">
+  <a href="https://github.com/MehrzadArianMehr/Waypoint/releases/latest">Download ›</a>&nbsp;&nbsp;&nbsp;&nbsp;<a href="#install">How to start ›</a>
+  <br>
+  <sub>macOS 15 or later · Intel and Apple Silicon</sub>
+</p>
+
+<p align="center">
+  <img src="docs/readme/stat-1.png" width="49%" alt="">
+  <img src="docs/readme/stat-2.png" width="49%" alt="">
+</p>
+
+<br>
 
 One place for every VPN on your Mac. Waypoint finds the VPN apps you have, measures their servers, connects through the best one, and can send your traffic through several servers in a row.
-
-[Download Waypoint](https://github.com/MehrzadArianMehr/Waypoint/releases/latest) for macOS 15 or later, on Intel and Apple Silicon.
-
-<img src="Resources/Screenshot.png" width="820" alt="Waypoint connected, with a power switch, a response-time scale and each step to the web on a chessboard">
 
 ## What it does
 
