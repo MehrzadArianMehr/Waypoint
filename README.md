@@ -82,3 +82,7 @@ Servers and their passwords are kept in `~/Library/Application Support/Waypoint/
 ## Credits
 
 The connection engine is [sing-box](https://github.com/SagerNet/sing-box) 1.14.10, a separate program under the GPL version 3. Its license is inside the app. The lists of Iranian sites and addresses come from [sing-geosite](https://github.com/SagerNet/sing-geosite) and [sing-geoip](https://github.com/SagerNet/sing-geoip), which includes GeoLite2 data created by MaxMind. The app list was compiled from Homebrew, winget, the App Store and the apps' own source code.
+
+## License
+
+© 2026 Mehrzad ArianMehr. All rights reserved. You can use the releases and build the source for personal use. Copying, redistributing or reusing the code in another product requires written permission. See [LICENSE](LICENSE).
