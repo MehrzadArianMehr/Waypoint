@@ -4,7 +4,7 @@
 
 One place for every VPN on your Mac. Waypoint finds the VPN apps you have, measures their servers, connects through the best one, and can send your traffic through several servers in a row.
 
-For macOS 15 or later, on Intel and Apple Silicon.
+[Download Waypoint](https://github.com/MehrzadArianMehr/Waypoint/releases/latest) for macOS 15 or later, on Intel and Apple Silicon.
 
 <img src="Resources/Screenshot.png" width="820" alt="Waypoint connected, with a power switch, a response-time scale and each step to the web on a chessboard">
 
@@ -18,6 +18,12 @@ For macOS 15 or later, on Intel and Apple Silicon.
 - **Multi-hop.** Your traffic visits two or more servers in a row, for example Germany and then the USA. The first server knows your address but not where you go. The last one knows where you go but not your address. While a route is set, scans skip every stop after the first, so those servers never see your address.
 - **Chooses a road per site.** Iranian sites go direct and the rest goes through the VPN. You can change that for any site while connected.
 - **Recovers by itself.** When a server stops answering, Waypoint moves to another one.
+
+## Install
+
+1. In the [latest release](https://github.com/MehrzadArianMehr/Waypoint/releases/latest), choose **ARM64** for Apple Silicon or **Intel** for an Intel Mac. **Universal** works on both. All three ZIPs include the connection engine.
+2. Download `SHA256SUMS-<version>` from the same release. In Terminal, type `shasum -a 256` followed by a space, drag the ZIP into the window and press Return. Check that the result matches the entry for your ZIP before opening it.
+3. Unzip the file and move Waypoint to **Applications**. The app isn't notarized. If macOS blocks it and you trust the download, choose **System Settings → Privacy & Security → Open Anyway** after the first launch attempt.
 
 ## Add servers
 
@@ -48,7 +54,6 @@ Choose this under **Settings**:
 - There is no kill switch. If the engine stops, Waypoint tells you, but apps go back to your normal connection.
 - A chain of servers makes you harder to trace. It doesn't make you anonymous: sites still recognize accounts, cookies and browsers.
 - XHTTP, mKCP and ShadowsocksR servers aren't supported. Hysteria2 and TUIC can't come right after a Shadowsocks server.
-- The app isn't notarized. On first launch, open **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 ## Build it
 
